@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>实验画面与文字核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f9;color:#122944;font:16px/1.55 "Microsoft YaHei",sans-serif}
+header{padding:18px 3%;background:#102c43;color:white;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+h1{font-size:clamp(20px,2vw,30px);margin:0}header a{color:#c4fbf3;text-decoration:none;margin-left:16px}
+main{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(330px,1fr);gap:20px;max-width:1800px;padding:20px 3%;margin:auto}
+article,aside{background:white;border-radius:14px;border:1px solid #dce5ee;min-width:0;overflow:hidden}
+article{align-self:start}.media{position:relative;aspect-ratio:16/9;background:#081827}video,img{display:block;width:100%;height:100%;object-fit:contain}
+[hidden]{display:none!important}#layer{position:absolute;inset:0;pointer-events:none}#layer i{position:absolute;border:2px solid #02ffcc;box-shadow:0 0 0 1px #002b36}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid #e8eef5}
+button,input,.load{font:inherit;cursor:pointer;border:1px solid #d5dfe6;color:#163549;background:white;padding:6px 13px;border-radius:8px}
+button:hover,.load:hover{background:#e6f4f8}button:disabled{opacity:.5}input{width:100%;cursor:text}
+#queue{max-height:calc(100vh - 209px);overflow:auto}
+.item{display:block;width:100%;border:0;border-radius:0;padding:14px 18px;text-align:left;border-bottom:1px solid #e3eaf2;border-left:4px solid transparent}
+.item.active{background:#e0f4f1;border-left-color:#087f73}.item span,#info,#total{display:block;font:600 14px/1.7 "Consolas","Microsoft YaHei",monospace;color:#156e70}
+#desc{padding:16px 20px}#caption{font-size:21px;font-weight:600;white-space:pre-wrap;margin:8px 0 12px;overflow-wrap:anywhere}
+details,#note{color:#4d6377;font-size:14px;white-space:pre-wrap}summary{cursor:pointer}
+@media(max-width:880px){main{grid-template-columns:1fr}#queue{max-height:420px}}
+</style>
+<header><h1 id="name"></h1><nav><a href="ocr.txt">文字稿</a><a href="ocr.srt">字幕</a><a href="ocr.json">JSON 数据</a></nav></header>
+<main><article><div class="media"><video id="movie" controls preload="metadata" hidden></video><img id="photo" alt="对应原片帧"><div id="layer" hidden></div></div>
+<div class="bar"><button id="prev">上一段</button><button id="next">下一段</button><button id="play">播放原片</button><button id="still">代表帧</button><button id="boxes">显示文字框</button><label class="load">选择原片<input id="pick" type="file" accept="video/*" hidden></label></div>
+<div id="desc"><div id="info"></div><div id="caption" aria-live="polite"></div><details id="extra"><summary>查看识别原文和位置</summary><div id="raw"></div></details><p id="note">选择右侧时间段查看原片帧。播放时文字随时间切换，若原片已移动，请重新选择同一视频。</p></div>
+</article><aside><div class="bar"><input id="search" type="search" placeholder="搜索操作、器材或实验现象" aria-label="搜索文字"><div id="total"></div></div><div id="queue"></div></aside></main>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id), S=data.segments, v=$('movie');
+let current=-1,last=0,buttons=[],blob;
+$('name').textContent=data.source_video.split(/[\\/]/).pop().replace(/\.[^.]+$/,'');
+v.src=data.video_url;
+const stamp=t=>new Date(Math.round(t*1000)).toISOString().slice(11,23);
+function sync(i){
+ if(i===current && i>=0)return;
+ current=i;
+ buttons.forEach((b,n)=>b.classList.toggle('active',n===i));
+ $('layer').replaceChildren();$('extra').hidden=i<0;
+ if(i<0){$('info').textContent=stamp(v.currentTime);$('caption').textContent='当前画面无操作文字';return}
+ last=i;const s=S[i];
+ $('photo').src=s.image;
+ $('info').textContent=stamp(s.start_seconds)+' — '+stamp(s.end_seconds)+'   ·   代表帧 '+s.source_frame_index+'   ·   '+({raw:'自动识别',normalized:'已规范字形',reviewed:'已对照原图校正'})[s.text_source];
+ $('caption').textContent=s.text;
+ $('raw').textContent=s.lines.map(l=>l.raw_text+'   '+l.score.toFixed(3)+'   ['+l.xyxy.join(', ')+']').join('\n');
+ for(const l of s.lines){let [a,b,c,d]=l.xyxy,e=document.createElement('i');
+  Object.assign(e.style,{left:a/data.source_width*100+'%',top:b/data.source_height*100+'%',width:(c-a)/data.source_width*100+'%',height:(d-b)/data.source_height*100+'%'});$('layer').append(e)}
+ let btn=buttons[i],list=$('queue');if(!btn.hidden&&(btn.offsetTop-list.offsetTop<list.scrollTop||btn.offsetTop-list.offsetTop+btn.offsetHeight>list.scrollTop+list.clientHeight))list.scrollTop=btn.offsetTop-list.offsetTop;
+}
+function select(i){if(i<0||i>=S.length)return;sync(i);if(!v.hidden)v.currentTime=S[i].start_seconds}
+function still(){v.pause();v.hidden=true;$('photo').hidden=false;sync(last)}
+function follow(){if(!v.hidden)sync(S.findIndex(s=>v.currentTime>=s.start_seconds&&v.currentTime<s.end_seconds))}
+function fallback(){still();$('note').textContent='原视频暂时无法播放。仍可浏览全部代表帧，或用“选择原片”重新指定本机视频。'}
+$('play').onclick=()=>{if(!S.length)return;v.hidden=false;$('photo').hidden=true;$('layer').hidden=true;$('boxes').textContent='显示文字框';v.currentTime=S[last].start_seconds;v.play().catch(fallback)};
+$('pick').onchange=ev=>{let f=ev.target.files[0];if(f){if(blob)URL.revokeObjectURL(blob);v.src=blob=URL.createObjectURL(f);$('play').click()}};
+v.ontimeupdate=follow;v.onseeked=follow;
+$('prev').onclick=()=>select(last-1);$('next').onclick=()=>select(last+1);$('still').onclick=still;
+$('boxes').onclick=()=>{still();$('layer').hidden=!$('layer').hidden;$('boxes').textContent=$('layer').hidden?'显示文字框':'隐藏文字框'};
+S.forEach((s,i)=>{const b=document.createElement('button'),t=document.createElement('span');b.className='item';t.textContent=String(i+1).padStart(2,'0')+'   '+stamp(s.start_seconds)+' — '+stamp(s.end_seconds);b.append(t,document.createTextNode(s.text.replaceAll('\n','  ')));b.onclick=()=>select(i);buttons.push(b);$('queue').append(b)});
+$('search').oninput=()=>{const q=$('search').value.trim().toLowerCase();buttons.forEach((b,i)=>b.hidden=!S[i].text.toLowerCase().includes(q));$('total').textContent='显示 '+buttons.filter(b=>!b.hidden).length+' / '+S.length+' 段   ·   '+data.source_fps.toFixed(2)+' 帧/秒'};
+$('search').oninput();sync(S.length?0:-1);
+</script></html>
