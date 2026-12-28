@@ -1,4 +1,5 @@
 """手机或教学视频缩放到 800 像素宽后提取掌心、关节与光流。"""
+from lab_config import config
 
 import cv2
 import numpy as np
@@ -13,9 +14,9 @@ def detector(model_file):
             base_options=mp.tasks.BaseOptions(model_asset_buffer=model_file.read_bytes()),
             running_mode=vis.RunningMode.VIDEO,
             num_hands=2,
-            min_hand_detection_confidence=0.35,
-            min_hand_presence_confidence=0.35,
-            min_tracking_confidence=0.4,
+            min_hand_detection_confidence=config.hands.detection,
+            min_hand_presence_confidence=config.hands.presence,
+            min_tracking_confidence=config.hands.tracking,
         )
     )
 
@@ -23,7 +24,7 @@ def detector(model_file):
 def analyze(f, det, j, last):
     rgb = cv2.cvtColor(f, cv2.COLOR_BGR2RGB)
     res = det.detect_for_video(
-        mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), round(j * 1000 / 12)
+        mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), round(j * 1000 / config.actions.fps)
     )
     hands = np.zeros((2, 21, 2), np.float32)
     for i, hand in enumerate(res.hand_landmarks):

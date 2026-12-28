@@ -1,4 +1,5 @@
 """摄像头与麦克风同步采集，实时核对滴定话语和器材证据。"""
+from lab_config import config
 import argparse
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +23,7 @@ def parse(argv):
     p.add_argument("--mic", type=int, help="麦克风编号，现场默认 0，编号见 speech --list-mics")
     p.add_argument("--start", type=float, default=0, help="录像回放起点，单位秒")
     p.add_argument("--end", type=float, help="录像回放终点，单位秒")
-    p.add_argument("--detect-fps", type=float, default=3, help="每秒最多推理帧数，默认 3")
+    p.add_argument("--detect-fps", type=float, default=config.detection.live_fps, help="每秒最多推理帧数，默认 %(default)s")
     p.add_argument("--out", type=Path, default=ROOT / "output" / "实时核对", help="事件记录目录")
     p.add_argument("--headless", action="store_true", help="仅在终端显示，Ctrl+C 结束")
     p.add_argument("--full", action="store_true", help="同时识别手部动作、轨迹和教学画面文字")
@@ -124,7 +125,7 @@ def run(args):
         mic = devices[idx]
         print(f"摄像头 {args.camera}，麦克风 {mic}。请使用实验者的近讲麦克风。")
     print("正在加载器材模型、刻度检测和语音识别。", flush=True)
-    detector.torch.set_num_threads(4)
+    detector.torch.set_num_threads(config.performance.vision_threads)
     cv2.setNumThreads(1)
     vision_options = detector.options(["--no-refine"] if args.no_refine else [])
     vision = detector.create_detector(vision_options, tracking=True)

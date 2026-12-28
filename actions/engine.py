@@ -1,4 +1,5 @@
 """从连续 BGR 画面生成动作证据。每次调用 stream 都会重建独立的跟踪状态。"""
+from lab_config import config
 
 from collections import deque
 import sys
@@ -44,7 +45,7 @@ def judge_window(samples, raw):
 
 class ActionEngine:
     def __init__(self, *, instruments=False):
-        torch.set_num_threads(4)
+        torch.set_num_threads(config.performance.vision_threads)
         cv2.setNumThreads(1)
         # Average both sets of trained weights. No selection based on input file or expected label.
         self.nets = [
@@ -54,14 +55,14 @@ class ActionEngine:
         ]
 
         def yolo(size, refine=False):
-            flags = ["--backend", "yolo", "--threshold", "0.25", "--imgsz", str(size)]
+            flags = ["--backend", "yolo", "--threshold", str(config.actions.candidate), "--imgsz", str(size)]
             if not refine:
                 flags.append("--no-refine")
             return create_detector(options(flags), tracking=refine)
 
         self.instruments = instruments
-        self.full = yolo(512, refine=instruments)
-        self.small = yolo(320)
+        self.full = yolo(config.actions.image_size, refine=instruments)
+        self.small = yolo(config.actions.local_size)
 
     @torch.inference_mode()
     def classify(self, samples):
@@ -85,7 +86,7 @@ class ActionEngine:
                     raise ValueError("动作模型需要宽 800 像素的输入")
                 job = predict_pool.submit(self.full.predict, frame) if predict_pool else None
                 h, pose, flow, last = features.analyze(frame, hands, j, last)
-                local = association.local_search(self.small, frame, h * 800) if j % 6 == 0 else []
+                local = association.local_search(self.small, frame, h * 800) if j % config.actions.local_interval == 0 else []
                 boxes = job.result() if job is not None else self.full.predict(frame)
                 links, _, interaction = association.link(h * 800, boxes, local, state, j)
                 sample = dict(
@@ -115,8 +116,8 @@ class ActionEngine:
                 if self.instruments:
                     tubes = {"burette", "graduated cylinder", "pipette"}
                     candidates = [b.copy() for b in boxes if b["score"] >=
-                                  (0.32 if b["label"] in tubes else 0.50)]
+                                  (config.detection.tube_candidate if b["label"] in tubes else config.detection.confidence)]
                     sample["instruments"], sample["scales"] = analyze_candidates(
-                        self.full, frame, candidates, 0.50
+                        self.full, frame, candidates, config.detection.confidence
                     )
                 yield seconds, frame, sample, result

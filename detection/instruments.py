@@ -1,4 +1,5 @@
 """化学仪器旋转框检测与短时跟踪。模型及依赖均从本地加载。"""
+from lab_config import config
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ def add_options(parser):
     parser.add_argument("--backend", choices=["auto", "yolo", "dino"], default="auto",
                         help="默认加载化学仪器 YOLO11n-OBB，dino 用于对照")
     parser.add_argument("--weights", type=Path, help="自定义化学仪器 YOLO-OBB 权重 .pt")
-    parser.add_argument("--imgsz", type=int, default=512, help="YOLO 推理尺寸，默认 512")
+    parser.add_argument("--imgsz", type=int, default=config.detection.image_size, help="YOLO 推理尺寸，默认 %(default)s")
 
 
 class InstrumentDetector:
@@ -51,7 +52,8 @@ class InstrumentDetector:
         if not 128 <= self.size <= 2048:
             raise ValueError("--imgsz 必须在 128 至 2048 之间")
         settings = SimpleNamespace(track_high_thresh=self.candidate_threshold, track_low_thresh=self.candidate_threshold / 2,
-                                   new_track_thresh=self.candidate_threshold, track_buffer=2, match_thresh=0.85,
+                                   new_track_thresh=self.candidate_threshold, track_buffer=config.tracking.buffer_frames,
+                                   match_thresh=config.tracking.match_threshold,
                                    fuse_score=False)
         self.tracker = BYTETracker(settings, frame_rate=30) if tracking else None
         self.previous = None
@@ -73,7 +75,7 @@ class InstrumentDetector:
     def predict(self, frame, *, prepared=None):
         height, width = frame.shape[:2]
         image = self.prepare_image(frame) if prepared is None else prepared
-        result = self.model.predict(image, conf=self.candidate_threshold, imgsz=self.size, iou=0.45,
+        result = self.model.predict(image, conf=self.candidate_threshold, imgsz=self.size, iou=config.detection.iou,
                                     device=self.device, verbose=False, agnostic_nms=True)[0]
         boxes = result.obb.cpu().numpy()#yolo识别核心代码块
         restore = np.array([width / image.shape[1], height / image.shape[0]])

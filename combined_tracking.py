@@ -1,4 +1,5 @@
 """综合录像的滴定管复核和显示框稳定处理。"""
+from lab_config import config
 from detection.detector import analyze_candidates, create_detector, options
 import numpy as np
 import cv2
@@ -25,19 +26,24 @@ class CombinedDetector:
     def __init__(self, weights):
         self.primary = create_detector(options([]), tracking=True)
         self.reference = create_detector(options(["--no-refine", "--weights", str(weights)]), tracking=False)
+        self.reference.candidate_threshold = min(self.reference.candidate_threshold, config.burette.review_confidence)
         self.previous = []
         self.scan_in = 0
         self.zoom = False
 
+    def predict_reference(self, frame, image):
+        same_size = max(1024, self.reference.size) == max(1024, self.primary.size)
+        return self.reference.predict(frame, prepared=image if same_size else None)
+
     def review(self, frame, image, tubes, cut):
-        self.reference.size = 992 if self.zoom else 512
-        reference = self.reference.predict(frame, prepared=image)
+        self.reference.size = config.burette.zoom_size if self.zoom else config.burette.review_size
+        reference = self.predict_reference(frame, image)
         if not self.zoom and (cut or tubes) and not any(
-                b["label"] == "burette" and b["score"] >= 0.45 for b in reference + tubes):
-            self.reference.size = 992
-            reference = self.reference.predict(frame, prepared=image)
-        self.zoom = self.reference.size == 992 and any(
-            b["label"] == "burette" and b["score"] >= 0.45 for b in reference)
+                b["label"] == "burette" and b["score"] >= config.burette.review_confidence for b in reference + tubes):
+            self.reference.size = config.burette.zoom_size
+            reference = self.predict_reference(frame, image)
+        self.zoom = self.reference.size == config.burette.zoom_size and any(
+            b["label"] == "burette" and b["score"] >= config.burette.review_confidence for b in reference)
         return reference
 
     def analyze(self, frame, cut):
@@ -45,7 +51,7 @@ class CombinedDetector:
             self.previous.clear()
             self.scan_in = 0
             self.zoom = False
-        # 两套权重的输入尺寸均不超过 1024，复用同一次面积采样并以原片尺寸还原坐标。
+        # 两套模型需要不同的预缩放分辨率时，各自从原片取样。
         image = self.primary.prepare_image(frame)
         items = self.primary.predict(frame, prepared=image)
         tubes = [b for b in items if b["label"] == "burette"]
@@ -54,31 +60,31 @@ class CombinedDetector:
             reference = self.review(frame, image, tubes, cut)
             accepted = []
             for candidate in reference:
-                if candidate["label"] != "burette" or candidate["score"] < 0.45:
+                if candidate["label"] != "burette" or candidate["score"] < config.burette.review_confidence:
                     continue
                 if any(duplicate_tube(candidate, b) for b in accepted):
                     continue
                 nearby = [b for b in tubes if overlap(candidate, b) >= 0.25]
-                if any(b["score"] >= 0.5 for b in nearby):
+                if any(b["score"] >= self.primary.threshold for b in nearby):
                     continue
                 prior = next((b for b in self.previous if overlap(candidate, b) >= 0.55), None)
-                if candidate["score"] < 0.5:
+                if candidate["score"] < self.primary.threshold:
                     if prior is None:
                         continue
                     if not nearby:
                         if overlap(candidate, prior) < 0.8 or prior.get("solo", 0) >= 2:
                             continue
                         candidate["solo"] = prior.get("solo", 0) + 1
-                candidate["tube_review"] = "reference" if candidate["score"] >= 0.5 else "temporal"
+                candidate["tube_review"] = "reference" if candidate["score"] >= self.primary.threshold else "temporal"
                 candidate["review_size"] = self.reference.size
                 items = [b for b in items if b not in nearby]
                 items.append(candidate)
                 accepted.append(candidate)
-        # 每帧以原分辨率检查管身刻线。每半秒补搜全图，发现额外刻线时继续逐帧搜索。
+        # 每帧以原分辨率检查管身刻线。按配置间隔补搜全图，发现额外刻线时继续逐帧搜索。
         objects, scales = analyze_candidates(self.primary, frame, items, self.primary.threshold,
                                              search_background=self.scan_in == 0)
         if self.scan_in == 0:
-            self.scan_in = 0 if scales else 5
+            self.scan_in = 0 if scales else config.burette.scan_interval - 1
         else:
             self.scan_in -= 1
         fresh = [b for b in objects if b["label"] == "burette"]
@@ -135,14 +141,14 @@ class DisplayTracks:
                             key=lambda p: np.linalg.norm(p-poly))
                 shift = np.linalg.norm(poly.mean(0) - prior.mean(0))
                 span = max(1, np.ptp(prior, axis=0).min())
-                weight = float(np.clip(0.18 + 2.5 * shift / span, 0.18, 0.95))
+                weight = min(config.tracking.smoothing + 2.5 * shift / span, 0.95)
                 smooth = prior + weight * (poly-prior)
                 box.update(polygon=smooth.tolist(), xyxy=np.r_[smooth.min(0), smooth.max(0)].tolist())
                 if old.get("track_id") is not None and obj.get("track_id") is None:
                     box["track_id"] = old["track_id"]
             current.append(box)
         for old in remaining:
-            limit = 4 if old["label"] == "burette" else 2
+            limit = config.tracking.tube_gap if old["label"] == "burette" else config.tracking.object_gap
             if old.get("gap", 0) >= limit or any(overlap(old,b) > 0.3 or
                     (old.get("track_id") is not None and old["track_id"] == b.get("track_id")) for b in current):
                 continue

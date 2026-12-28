@@ -1,4 +1,5 @@
 """Offline X-ASR recognition. All exported times use the original recording."""
+from lab_config import config
 from pathlib import Path
 import json
 from tempfile import TemporaryDirectory
@@ -42,7 +43,7 @@ def engines(threads, terms, *, live=False):
     cfg = sherpa.VadModelConfig()
     cfg.silero_vad.model = str(MODELS / "silero_vad.onnx")
     cfg.silero_vad.min_speech_duration = 0.18
-    cfg.silero_vad.min_silence_duration = 0.48 if live else 0.72
+    cfg.silero_vad.min_silence_duration = config.speech.live_silence if live else config.speech.offline_silence
     cfg.silero_vad.max_speech_duration = 9.0 if live else 12.0
     cfg.sample_rate = RATE
     files = dict(encoder="encoder-epoch-99-avg-1.int8.onnx", decoder="decoder-epoch-99-avg-1.onnx",
@@ -58,7 +59,7 @@ def engines(threads, terms, *, live=False):
         if words:
             hotwords = Path(tmp) / "hotwords.txt"
             hotwords.write_text("\n".join(words) + "\n", encoding="utf-8")
-            options.update(hotwords_file=str(hotwords), hotwords_score=1.7)
+            options.update(hotwords_file=str(hotwords), hotwords_score=config.speech.hotword_score)
         asr = sherpa.OfflineRecognizer.from_transducer(
             **options, num_threads=threads, sample_rate=RATE,
             decoding_method="modified_beam_search", max_active_paths=4, provider="cpu")
@@ -183,7 +184,7 @@ def save(data, folder):
         print("所选范围未识别出有效语音。")
 
 
-def transcribe(source, start=0.0, end=None, out=None, threads=3, terms=TERMS, mic=None):
+def transcribe(source, start=0.0, end=None, out=None, threads=config.performance.speech_threads, terms=TERMS, mic=None):
     if source:
         source = source.expanduser().resolve()
         if not source.is_file():

@@ -1,4 +1,5 @@
 """识别实验视频、录音或 Windows 麦克风中的语音。"""
+from lab_config import config
 import argparse
 import math
 from pathlib import Path
@@ -32,7 +33,7 @@ def main(argv=None):
     parser.add_argument("--start", type=float, default=0.0, help="文件起始秒数，默认 0")
     parser.add_argument("--end", type=float, help="结束秒数，麦克风模式下为录音时长")
     parser.add_argument("--out", type=Path, help="输出目录，已有同名文件时拒绝覆盖")
-    parser.add_argument("--threads", type=int, default=3, help="CPU 线程数，默认 3")
+    parser.add_argument("--threads", type=int, default=config.performance.speech_threads, help="CPU 线程数，默认 %(default)s")
     words = parser.add_mutually_exclusive_group()
     words.add_argument("--hotwords", type=Path, default=TERMS, help="自定义中文热词文件，每行一个")
     words.add_argument("--no-hotwords", action="store_true", help="关闭滴定热词")

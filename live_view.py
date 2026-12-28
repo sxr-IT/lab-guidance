@@ -80,7 +80,7 @@ def full_panel(frame, t, recent, motion, session):
     else:
         collected = motion[2] if motion else 0
         row(360, "动作判断", f"正在采集连续画面  {collected}/{WINDOW} 帧" if collected < WINDOW
-            else "已采到两秒连续画面，正在识别动作")
+            else "已采到完整连续画面，正在识别动作")
         row(406, "模型分数", "等待首个动作结果")
     row(460, "听写", session.draft or "等待人声")
     for y, label, value in zip((505, 550, 595, 640), ("上句", "语画核对", "意图", "实验提示"), session.screen):

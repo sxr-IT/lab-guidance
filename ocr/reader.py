@@ -1,4 +1,5 @@
 """本地 PP-OCRv4 中文行识别。使用 ONNX 内置词表，不发起网络请求。"""
+from lab_config import config
 from pathlib import Path
 import cv2
 import numpy as np
@@ -59,6 +60,6 @@ def read_frame(reader,frame,kind):
         left,top=max(0,round((x-pad)*w/640)), max(0,round((y-pad)*h/360))
         right,bottom=min(w,round((r+pad)*w/640)),min(h,round((b+pad)*h/360))
         label,conf=reader.line(frame[top:bottom,left:right],kind)
-        if label and conf>=0.48:
+        if label and conf >= config.ocr.confidence:
             parts.append(dict(text=label,score=conf,xyxy=[left,top,right,bottom]))
     return parts

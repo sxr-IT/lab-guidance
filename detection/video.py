@@ -1,4 +1,5 @@
 """选择本地视频，检测器材与刻度线，导出 MP4 和原片坐标。"""
+from lab_config import config
 import argparse
 import json
 import math
@@ -22,10 +23,10 @@ def parse_args(argv=None):
     parser.add_argument("--output", type=Path, help="指定输出 MP4 路径，检测 JSON 保存到同一位置")
     parser.add_argument("--start", type=float, default=0, help="开始时间，单位为秒")
     parser.add_argument("--end", type=float, help="结束时间，单位为秒，默认处理到视频末尾")
-    parser.add_argument("--detect-fps", type=float, default=1.0, help="每秒推理次数，默认 1")
+    parser.add_argument("--detect-fps", type=float, default=config.detection.video_fps, help="每秒推理次数，默认 %(default)s")
     parser.add_argument("--every-frame", action="store_true", help="逐帧推理")
     add_options(parser)
-    parser.add_argument("--threshold", type=float, help="检测阈值，YOLO 默认 0.50，DINO 默认 0.30")
+    parser.add_argument("--threshold", type=float, help=f"检测阈值，YOLO 默认 {config.detection.confidence}，DINO 默认 0.30")
     parser.add_argument("--scale-only", action="store_true", help="仅分析刻度线，按采样频率生成复核视频")
     parser.add_argument("--ocr", action="store_true", help="导出后识别画面操作文字并关联原片检测帧")
     parser.add_argument("--speech", action="store_true", help="视频导出后识别同一时间范围的语音")
@@ -119,7 +120,7 @@ def export_video(source, output, report, args, publish_frame=None):
         if not args.scale_only:
             from .detector import create_detector, analyze_frame, annotate, torch
 
-            torch.set_num_threads(6)
+            torch.set_num_threads(config.performance.detection_threads)
             detector = create_detector(args)
             print(f"检测模型 {detector.name}", flush=True)
         interval = 1 if args.every_frame else max(1, round(fps / args.detect_fps))

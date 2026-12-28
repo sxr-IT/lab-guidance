@@ -48,7 +48,7 @@ def parse(argv):
         or a.start < 0
         or (a.end is not None and (not math.isfinite(a.end) or a.end - a.start < WINDOW / FPS - 1e-7))
     ):
-        parser.error("起点必须非负，指定区间必须至少 2 秒")
+        parser.error(f"起点必须非负，指定区间必须至少 {WINDOW / FPS:g} 秒")
     return a
 
 

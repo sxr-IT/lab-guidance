@@ -1,4 +1,5 @@
 """在同一原片时间轴上显示器材、动作、语音和教学文字。"""
+from lab_config import config
 import argparse
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -75,7 +76,7 @@ def run(args, source, publish=None, keep_alive=None):
         rate = cap.get(cv2.CAP_PROP_FPS)
         count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
         if not cap.isOpened() or not math.isfinite(rate) or rate < FPS or not (0 < count < math.inf):
-            raise ValueError("无法读取视频时长或帧率，动作模型需要每秒至少 12 帧")
+            raise ValueError(f"无法读取视频时长或帧率，动作模型需要每秒至少 {FPS} 帧")
         end = min(args.end if args.end is not None else count / rate, count / rate)
     finally:
         cap.release()
@@ -223,7 +224,7 @@ def preview_export(args, source):
     from actions.view import ActionPreview
 
     # 小缓冲将每轮推理后集中到达的两三帧均匀显示，预览关闭后后台继续写入全部帧。
-    pending = deque(maxlen=24)
+    pending = deque(maxlen=config.performance.preview_buffer)
     size = (1280, 720)
     with ThreadPoolExecutor(max_workers=1) as pool, closing(ActionPreview(size)) as preview:
         preview.title = "Lab Guidance - Combined Recognition"
@@ -237,19 +238,19 @@ def preview_export(args, source):
 
         models = []
         task = pool.submit(run, args, source, publish, models)
-        arrivals = deque(maxlen=24)
+        arrivals = deque(maxlen=config.performance.preview_buffer)
         started = False
         next_show = 0
         while preview.active and (not task.done() or pending):
             now = time.monotonic()
-            if not started and (len(pending) >= 12 or task.done()):
+            if not started and (len(pending) >= config.performance.preview_start or task.done()):
                 started = True
             if started and pending and now >= next_show:
                 pixels, rate, arrived = pending.popleft()
                 arrivals.append(arrived)
                 latest = pending[-1][2] if pending else arrived
                 interval = (latest-arrivals[0]) / max(1, len(arrivals)+len(pending)-1)
-                delay = interval * max(0.7, min(1.25, 1 + (9-len(pending))*0.035))
+                delay = interval * max(0.7, min(1.25, 1 + (config.performance.preview_start * 0.75 - len(pending))*0.035))
                 next_show = now + (1/rate if task.done() else max(1/rate, min(0.16, delay)))
                 preview.show(pixels)
             elif preview.opened:

@@ -1,4 +1,5 @@
 """摄像头、器材和动作各用自己的采集时间，推理繁忙时只保留最近的动作窗口。"""
+from lab_config import config
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from queue import Empty, SimpleQueue
@@ -32,7 +33,7 @@ class Capture:
                 return
             gap = t - self.next_sample >= 1 / FPS - 1e-6
             if gap or len(self.samples) >= 6:
-                # 漏了一个采样点，不能把不连续的帧当作两秒动作。
+                # 漏了一个采样点，不能把不连续的帧当作连续动作。
                 self.samples.clear()
                 self.epoch += 1
                 self.motion = None
@@ -97,7 +98,7 @@ def track_actions(engine, capture, events, preview, zero, start):
             trail, times, hands = (deque(maxlen=WINDOW) for _ in range(3))
             decision = None
             frames = capture.segment(epoch)
-            for t, frame, sample, action in engine.stream(frames, predict_pool=predict_pool, classify_every=3):
+            for t, frame, sample, action in engine.stream(frames, predict_pool=predict_pool, classify_every=config.actions.live_stride):
                 times.append(t)
                 hands.append(bool(sample["hands"].any()))
                 trail.append(sample["track"])
@@ -188,7 +189,7 @@ def run_full(args, cap, first, index, rate, session, listener, detect):
                     if not args.headless and now >= next_show:
                         pixels = full_panel(frame, t, recent, motion, session)
                         cv2.imshow(TITLE, pixels)
-                        next_show = now + 0.075
+                        next_show = now + config.performance.live_refresh_ms / 1000
                         if (cv2.waitKey(1) & 255 in (27, ord("q"), ord("Q"))
                                 or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1):
                             break

@@ -1,0 +1,59 @@
+# 酸碱滴定多模态指导 · 统一参数
+# 修改数值并保存，重新启动程序生效。同名命令行参数优先，只影响当次运行。
+# 保留英文键名和缩进。置信度用 0 到 1 的小数表示，图像尺寸取 32 的倍数。
+# Git 中可用 git diff -- config.yaml 查看本次改动。
+
+detection:
+  confidence: 0.50          # 器材检测分数下限。调低会保留更多候选，也可能增加误检
+  tube_candidate: 0.32      # 有刻线证据的细管候选下限，建议不高于 confidence
+  iou: 0.45                 # 重叠框抑制阈值，调低时更容易合并重叠框
+  image_size: 512           # 主检测器输入尺寸，增大通常会降低处理速度
+  video_fps: 1.0            # 单独运行 detect 时每秒推理次数
+  live_fps: 3.0             # 摄像头器材检测每秒上限，允许 1.5 至 15
+
+burette:
+  review_size: 512          # 综合录像中滴定管复核的常规尺寸
+  zoom_size: 992            # 远景和低分候选的复核尺寸
+  review_confidence: 0.45   # 复核候选下限，低于主阈值时还需连续帧的支持
+  scan_interval: 6          # 每隔多少个分析帧进行一次全图刻线补搜
+
+tracking:
+  match_threshold: 0.85     # ByteTrack 关联代价上限，调高会放宽匹配
+  buffer_frames: 2          # ByteTrack 保留丢失目标的帧数
+  tube_gap: 4               # 综合录像中允许光流补跟的滴定管分析帧数，0 表示关闭
+  object_gap: 2             # 其他器材允许光流补跟的分析帧数
+  smoothing: 0.18           # 平稳时新坐标的权重，越小越平滑，移动时可能滞后
+
+hands:
+  detection: 0.35           # MediaPipe 首次检出手部的最低置信度
+  presence: 0.35            # 手部存在置信度下限
+  tracking: 0.40            # 手部跟踪置信度下限
+  grip: 0.26                # 手和器材建立关联的最低抓握分数
+
+actions:
+  # 训练与历史验证采用 12 帧每秒、24 帧窗口。修改这两项后需重新验证动作效果。
+  fps: 12                   # 综合录像与动作模型采样率，导出综合视频仍沿用原片帧率
+  window_frames: 24         # 观察时长为窗口帧数除以采样率，默认 2 秒
+  live_stride: 3            # 实时模式每新增多少个采样帧更新一次动作分类
+  local_interval: 6         # 手部附近器材局部补检间隔，单位为采样帧
+  image_size: 512           # 动作模型配套的全图器材检测尺寸
+  local_size: 320           # 动作局部补检的模型输入尺寸
+  candidate: 0.25           # 动作模块器材候选分数下限
+
+speech:
+  hotword_score: 1.7        # 实验术语热词权重
+  live_silence: 0.48        # 现场和综合录像等待断句的静音秒数
+  offline_silence: 0.72     # 独立语音转写等待断句的静音秒数
+  partial_interval: 0.65    # 临时字幕更新间隔，单位为秒
+
+ocr:
+  confidence: 0.48          # 教学字幕与说明页文字的保留分数下限
+
+performance:
+  vision_threads: 4         # 综合、动作和现场模式的 PyTorch CPU 线程数
+  detection_threads: 6      # 单独运行 detect 或 demo 的 CPU 线程数
+  speech_threads: 3         # 独立语音转写线程数
+  listening_threads: 2      # 现场与综合录像的语音线程数
+  preview_buffer: 24        # 综合录像预览缓冲帧数，增大会占用更多内存
+  preview_start: 12         # 首次显示前预存帧数，不能超过预览缓冲帧数
+  live_refresh_ms: 75       # 完整现场窗口最短刷新间隔，单位为毫秒

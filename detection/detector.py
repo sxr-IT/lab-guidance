@@ -1,4 +1,5 @@
 """滴定器材检测。视频模式输出可复核的逐帧记录，摄像头模式显示实时取帧的预测。"""
+from lab_config import config
 import argparse
 import json
 import os
@@ -36,11 +37,11 @@ def options(argv=None):
     p.add_argument("--clip", nargs=2, type=float, metavar=("START", "END"), help="输出指定秒段的带框回放")
     p.add_argument("--sample-fps", type=int, default=3, help="片段模式每秒独立推理的帧数")
     add_options(p)
-    p.add_argument("--threshold", type=float, help="检测分数下限，YOLO 默认 0.50，DINO 默认 0.30")
+    p.add_argument("--threshold", type=float, help=f"检测分数下限，YOLO 默认 {config.detection.confidence}，DINO 默认 0.30")
     p.add_argument("--out", type=Path, help="默认保存在 output/detection 下的 results 或 comparison")
     p.add_argument("--profile", choices=["standard", "shape"], default="standard", help="使用基础词表或形状词表")
     p.add_argument("--short-side", type=int, help="模型输入短边，基础配置默认 480，形状配置默认 640")
-    p.add_argument("--threads", type=int, default=6)
+    p.add_argument("--threads", type=int, default=config.performance.detection_threads)
     p.add_argument("--model", type=Path, default=MODEL_DIR)
     args = p.parse_args(argv)
     options_used = {arg.split("=")[0] for arg in (sys.argv[1:] if argv is None else argv)}
@@ -61,8 +62,8 @@ def create_detector(args, tracking=True):
         args.model = getattr(args, "model", MODEL_DIR)
         args.short_side = getattr(args, "short_side", 480)
         return Detector(args)
-    args.scale_threshold = 0.32 if args.threshold is None else args.threshold
-    args.threshold = 0.50 if args.threshold is None else args.threshold
+    args.scale_threshold = min(config.detection.tube_candidate, config.detection.confidence) if args.threshold is None else args.threshold
+    args.threshold = config.detection.confidence if args.threshold is None else args.threshold
     return InstrumentDetector(args, CLASSES, tracking=tracking)
 
 

@@ -1,4 +1,5 @@
 """手指到旋转框的距离、局部旋转补检和手物关联特征。"""
+from lab_config import config
 
 import cv2
 import numpy as np
@@ -96,7 +97,7 @@ def link(h, boxes, local, state, j):
             state["serial"] += 1
             ids[i] = state["serial"]
     state["prior"] = {s: h[i] for i, s in ids.items()}
-    if j % 6 == 0:
+    if j % config.actions.local_interval == 0:
         state["crops"] = [
             (ids[b["source"]], b, h[b["source"]].mean(0))
             for b in local
@@ -112,10 +113,10 @@ def link(h, boxes, local, state, j):
             shift = p.mean(0) - c
             if np.linalg.norm(shift) > np.ptp(p, axis=0).max():
                 continue
-            pool.append(dict(b, polygon=(np.array(b["polygon"]) + shift).tolist(), age=j % 6))
+            pool.append(dict(b, polygon=(np.array(b["polygon"]) + shift).tolist(), age=j % config.actions.local_interval))
         for b in pool:
             g = grip(p, b)
-            if g < 0.26:
+            if g < config.hands.grip:
                 continue
             weight = b["score"] * (0.5 + 0.5 * g) * (0.81 if b.get("view") else 1)
             pairs.append(dict(hand=i, tid=tid, quality=float(weight), grip=float(g), **b))

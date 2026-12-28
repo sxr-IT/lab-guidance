@@ -1,4 +1,5 @@
 """从麦克风持续收取音频。在停顿前发临时字幕，停顿后才提交整句话。"""
+from lab_config import config
 import re
 from queue import Queue
 from threading import Event
@@ -12,7 +13,7 @@ from .recognize import TERMS, engines
 
 class Listener:
     def __init__(self, source=None, start=0, end=None, mic=None):
-        self.vad, self.asr, self.fixes = engines(2, TERMS, live=True)
+        self.vad, self.asr, self.fixes = engines(config.performance.listening_threads, TERMS, live=True)
         self.source, self.start, self.end, self.mic = source, start, end, mic
         self.events = Queue()
         self.stopped = Event()
@@ -73,7 +74,7 @@ class Listener:
                         self.emit(self.vad.front, base, count, False)
                         self.vad.pop()
                         last_partial = count
-                    if self.vad.is_speech_detected() and count - last_partial >= RATE * 0.65:
+                    if self.vad.is_speech_detected() and count - last_partial >= RATE * config.speech.partial_interval:
                         part = self.vad.current_segment
                         if count - part.start >= RATE * 0.38:
                             self.emit(part, base, count, True)
