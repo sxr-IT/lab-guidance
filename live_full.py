@@ -97,15 +97,17 @@ def track_actions(engine, capture, events, preview, zero, start):
                 epoch = capture.epoch
             trail, times, hands = (deque(maxlen=WINDOW) for _ in range(3))
             decision = None
+            interrupted = True
             frames = capture.segment(epoch)
             for t, frame, sample, action in engine.stream(frames, predict_pool=predict_pool, classify_every=config.actions.live_stride):
                 times.append(t)
                 hands.append(bool(sample["hands"].any()))
                 trail.append(sample["track"])
+                interrupted |= bool(sample["track"]["cut"])
                 decided = action is not None and action["model_scores"] is not None
                 if decided:
                     decision = dict(start_seconds=round(times[0], 3), seconds=round(t, 3),
-                                    frames=len(times), hand_frames=sum(hands), baseline=action["baseline"],
+                                    cut=interrupted, frames=len(times), hand_frames=sum(hands), baseline=action["baseline"],
                                     action=action["regular"], strict_action=action["strict"],
                                     model_action=action["raw"], model_scores=action["model_scores"],
                                     reason=action["strict_reason"])
@@ -118,6 +120,7 @@ def track_actions(engine, capture, events, preview, zero, start):
                 events.put(("track", dict(seconds=round(t, 3), delivered_seconds=delivered)))
                 if decided:
                     events.put(("action", dict(delivered_seconds=delivered, **decision)))
+                    interrupted = False
 
 
 def run_full(args, cap, first, index, rate, session, listener, detect):
@@ -146,6 +149,8 @@ def run_full(args, cap, first, index, rate, session, listener, detect):
                 kind, fields = events.get_nowait()
             except Empty:
                 return
+            if kind == "action":
+                session.action(fields)
             session.record(kind, **fields)
 
     # 完成两种尺寸的首次 YOLO 初始化，再让采集时钟和麦克风同时起步。

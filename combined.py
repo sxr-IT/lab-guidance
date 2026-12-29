@@ -179,7 +179,7 @@ def run(args, source, publish=None, keep_alive=None):
                 if "tube_review" in original:
                     item["tube_review"] = original["tube_review"]
                     item["review_size"] = original["review_size"]
-            obs.update(action=action["regular"], strict_action=action["strict"],
+            obs.update(hand_visible=bool(sample["hands"].any()), cut=bool(sample["track"]["cut"]), action=action["regular"], strict_action=action["strict"],
                        model_action=action["raw"], model_scores=action["model_scores"],
                        action_reason=action["strict_reason"], ocr=screen_text, scales=scales)
             session.see(obs)
