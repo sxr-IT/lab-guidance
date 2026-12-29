@@ -1,3 +1,4 @@
+# 预测未来 12 秒内首个不同的稳定动作。保留未观察到变化这一结果，避免动作持续时被迫猜一个新动作。
 """滴定动态贝叶斯网络。预测对象是未来 12 秒首次可观察的不同动作。"""
 from collections import Counter, defaultdict, deque
 import re
@@ -6,6 +7,7 @@ NONE = "未观察到变化"
 WINDOW = 12
 NAMES = ("持稳", "倾倒", "摇瓶")
 # P(混合阶段 | 已核对步骤)，没有确认步骤时为弱先验。
+# 按实验阶段取混合操作的初始概率。还没有看到当前证据时，模型以它作为起点。
 MIX_PRIOR = (.2, .35, .9, .03, .01)
 # 观察似然比，工程初值，不是论文实验概率。
 CUES = ((r"指示剂|酚酞|甲基橙|摇[动瓶匀]|半滴|滴定速度|滴定操作|滴定的速度", 14.),
@@ -14,6 +16,7 @@ CUES = ((r"指示剂|酚酞|甲基橙|摇[动瓶匀]|半滴|滴定速度|滴定�
 BLOCK = re.compile("不|没|未|别|请|错误|禁止|是否|假如|如果|怎么|吗|准备|打算|[?？]")
 
 
+# tables 是条件计数表，history 保存近期动作，pending 保存仍在等待后续证据的预测窗口。
 class TemporalBayes:
     def __init__(self):
         self.tables = defaultdict(Counter)
@@ -25,6 +28,7 @@ class TemporalBayes:
         self.last = None
         self.scene = 0
 
+    # 切镜时清空未结算窗口和短期线索。已经完成的历史统计仍可供同一次会话使用。
     def boundary(self):
         # 未满预测期的窗口右删失，不把丢帧或转场计作无动作。
         self.scene += 1
@@ -34,6 +38,7 @@ class TemporalBayes:
         self.until = -1
         self.outstanding = None
 
+    # 只使用已经送达的定稿。语句影响当前语境，不能回头改变它到达之前已经发出的预测。
     def hear(self, speech, delivered):
         if speech.get("partial") or speech.get("incomplete"):
             return
@@ -56,10 +61,12 @@ class TemporalBayes:
         if matches:
             self.cue = (delivered,speech["end_seconds"],matches[0]) if len(matches)==1 else None
 
+    # 同时检查语音送达时间与原句结束时间，防止提前使用未来信息或沿用过期指令。
     def task_at(self, t):
         if self.task and self.task[0]<=t and 0<=t-self.task[1]<=15:
             return self.task[2]
 
+    # 窗口到期仍无变化就记一次持续，遇到首个不同动作就结算并移除，防止一条样本反复计数。
     def update(self, t, event=None):
         """时间推进后结算到期窗口。跨镜头或未到期的窗口从不填成失败。"""
         while self.pending and self.pending[0][0]+WINDOW < t:
@@ -74,6 +81,7 @@ class TemporalBayes:
                     self.tables[key][event["action"]] += 1
                 self.pending.remove((stamp,keys))
 
+    # 先判断当前证据可否使用，再更新历史、估计转移概率、决定输出还是暂缓。
     def infer(self, event):
         t,action,stage = event["seconds"],event["action"],event["stage"]
         if self.last is not None and t <= self.last:
@@ -92,6 +100,7 @@ class TemporalBayes:
         change = any(e["action"] != action for e in recent)
         task = self.task_at(t)
         prior = MIX_PRIOR[stage]
+        # 概率 p 转成赔率 p 除以 1 减 p。每条提示用乘法调整赔率，最后再转回概率。
         odds = prior/(1-prior)
         if self.cue and self.cue[0]<=t and 0<=t-self.cue[1]<=18:
             odds *= self.cue[2]
@@ -101,6 +110,7 @@ class TemporalBayes:
             odds *= 5
         if task in ("取液","排气","配液","读数"):
             odds *= .04
+        # 例如赔率为 3 时，概率是 3 除以 4，即 75%。这里表示混合语境的可能性。
         mix = odds/(1+odds)
         # Already confirmed transitions need not consume the entire 12s lookahead.
         # The original prediction still uses its own fixed 12s evaluation window.
@@ -116,6 +126,7 @@ class TemporalBayes:
                           (action=="摇瓶" and mix<=.30 and flask)))
         self.history.append(event)
         # 父节点为当前动作、阶段、容器和近期变化。稀疏行向上一级收缩。
+        # 从只看当前动作，逐层增加阶段、锥形瓶和近期变化。细分条件样本太少时借用上层估计。
         keys = [(action,), (action,stage,flask), (action,stage,flask,change)]
         self.pending.append((t,keys))
         targets = [x for x in NAMES if x != action]
@@ -131,6 +142,7 @@ class TemporalBayes:
                 row = row - self.tables[keys[i+1]]
             moves = sum(row[k] for k in targets)
             strength = 4 if i==0 else 8
+            # 平滑后的概率等于先验折算的成功次数加观察到的成功次数，再除以先验量与实际观察总量之和。
             prob_change = (strength*prob_change + moves)/(strength+moves+row[NONE])
             prob_first = (strength*prob_first + row[first])/(strength+moves)
         # 语境影响后继方向，避免全片的高频转移压过当前阶段。
@@ -151,8 +163,10 @@ class TemporalBayes:
         if recovery:
             prob_first = (prob_first + .90)/2
             prob_change = (prob_change + .70)/2
+        # 有变化的概率乘以变化后的类别比例，得到每个后继的概率。剩余部分归给持续不变。
         dist = {first:prob_change*prob_first,targets[1]:prob_change*(1-prob_first),NONE:1-prob_change}
         target = max(dist,key=dist.get)
+        # 最高分减去第二高分。两者很接近时，最可能的答案也可能不够可靠。
         margin = dist[target]-sorted(dist.values())[-2]
         reason = ""
         if stage in (3,4):

@@ -1,3 +1,4 @@
+# 用保存的时间线重放一次会话，方便在同一输入上比较两个版本，无需再次启动摄像头和麦克风。
 """python -m guidance.replay 日志路径 输出目录。只回放原始帧和定稿语音。"""
 import csv,json,sys,io
 from pathlib import Path
@@ -8,6 +9,7 @@ from contextlib import redirect_stdout
 from live import Session
 
 
+# 按日志顺序把原始观测送回 Session。后续动作只用于事后对照，自动标签仍需要人看原片复核。
 def replay(source,dest):
     dest.mkdir(parents=True,exist_ok=True)
     log=io.StringIO()

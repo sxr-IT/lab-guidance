@@ -1,3 +1,4 @@
+# 将现场状态画到预览窗口。界面刷新使用已有结果，识别阈值在算法和配置模块中设置。
 """实时预览。最新画面和推理帧分别显示，避免把旧框叠加在新画面上。"""
 import cv2
 import numpy as np
@@ -6,6 +7,7 @@ from detection.scale_view import font
 from speech.recognize import clock
 
 
+# 将画面适配显示尺寸，注意图像数组通常按高、宽排列，而缩放函数接收宽、高。
 def fit(frame):
     h, w = frame.shape[:2]
     ratio = min(640 / w, 360 / h)
@@ -16,6 +18,7 @@ def fit(frame):
     return canvas
 
 
+# 组合基础现场模式的器材、话语和提醒内容。
 def panel(frame, result, now, status, replay, draft=""):
     view = Image.new("RGB", (1280, 648), "#101d30")
     draw = ImageDraw.Draw(view)
@@ -42,6 +45,7 @@ def panel(frame, result, now, status, replay, draft=""):
     return cv2.cvtColor(np.asarray(view), cv2.COLOR_RGB2BGR)
 
 
+# 额外展示手部轨迹和动作判断，便于核对视频与识别结果是否同步。
 def full_panel(frame, t, recent, motion, session):
     from actions import WINDOW
 

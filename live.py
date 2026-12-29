@@ -1,3 +1,4 @@
+# 实时会话的中心。视觉和麦克风各有时间戳，Session 保存近期证据、核对话语并控制提示。
 """摄像头与麦克风同步采集，实时核对滴定话语和器材证据。"""
 from lab_config import config
 import argparse
@@ -44,6 +45,7 @@ def parse(argv):
     return args
 
 
+# self 表示当前这一次运行。历史帧、待核对话语、实验阶段及预测候选都跟随这次会话。
 class Session:
     def __init__(self, log, speak=False):
         from guidance.sequence import Procedure
@@ -67,16 +69,19 @@ class Session:
         self.draft_until = 0
         self.expire = 0
 
+    # 日志每行是一条独立 JSON 记录，可按 event 字段区分原始输入和推断结果。
     def record(self, kind, **fields):
         self.log.write(json.dumps(dict(event=kind, **fields), ensure_ascii=False) + "\n")
         self.log.flush()
 
+    # 先存画面再处理动作，让本帧的动作判断能取到同一时刻的器材证据。
     def see(self, obs):
         self.history.append(obs)
         self.record("frame", **obs)
         if "strict_action" in obs:
             self.action(obs)
 
+    # 从连续帧形成稳定动作事件，再交给导航模块预测。切镜、时间倒退或长时间中断需要处理旧状态。
     def action(self, row):
         from guidance.sequence import ACTIONS
         t = row["seconds"]
@@ -98,12 +103,14 @@ class Session:
         if candidate:
             self.record("prediction", **candidate)
             self.candidate = candidate
+    # 根据已识别的步骤查找下一步候选。ready 传递当前证据是否充分，最终播报还要经过验证。
     def forecast(self, key, t, ready):
         item = self.nav.predict(key,t,ready)
         if item:
             self.record("prediction", **item)
             self.candidate = item
 
+    # 决定当前候选是否还适合展示或播报，重点看候选的生效时间和失效条件。
     def present(self, now, finish):
         from guidance.navigation import HINTS
         p = self.candidate
@@ -132,6 +139,7 @@ class Session:
             self.record("voice_error", reason=str(exc))
             self.voice = None
 
+    # 读取语音队列，把话语的起止时间与画面历史对应。语音到达程序的时刻可能晚于实际说话时刻。
     def update(self, listener, now, finish=False):
         from alignment.match import AFTER, match
         while True:
@@ -217,6 +225,7 @@ class Session:
             self.expire = 0
 
 
+# 这条路径负责设备和任务调度。需要完整的动作轨迹时，继续看 live_full.run_full。
 def run(args):
     from detection import detector
     import cv2
@@ -310,6 +319,7 @@ def run(args):
                         session.see(latest[0])
                         future = None
                     if future is None and t + 1e-6 >= next_detect:
+                        # 将耗时检测放到工作线程，主循环可以继续处理界面和输入。
                         future = pool.submit(detect, t, frame)
                         next_detect = t + 1 / args.detect_fps
                     session.update(listener, now)

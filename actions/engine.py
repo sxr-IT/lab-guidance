@@ -1,3 +1,4 @@
+# 动作识别主线。stream 逐帧积累特征，classify 给出类别分数，judge_window 将分数和运动规则结合。
 """从连续 BGR 画面生成动作证据。每次调用 stream 都会重建独立的跟踪状态。"""
 from lab_config import config
 
@@ -16,6 +17,7 @@ from .model import Classifier
 from .motion import MotionTracker
 
 
+# 按训练时的输入结构构造网络并载入参数。eval 关闭训练时的随机失活，让推理可重复。
 def build_classifier(path):
     # Three feature streams, in the training order: pose, optical flow and interaction.
     net = Classifier([torch.zeros((1, WINDOW, d)) for d in (111, 19, 30)])
@@ -23,6 +25,7 @@ def build_classifier(path):
     return net.eval()
 
 
+# 同一个时间窗同时保留模型结果、常规判断和谨慎判断，便于追查规则在哪一步改变了标签。
 def judge_window(samples, raw):
     """Apply identical geometry and motion rules to a complete, causal two-second window."""
     trajectory = [x["track"] for x in samples]
@@ -64,17 +67,20 @@ class ActionEngine:
         self.full = yolo(config.actions.image_size, refine=instruments)
         self.small = yolo(config.actions.local_size)
 
+    # 三路数组沿时间轴堆叠，再增加批次维。只处理一段视频时，批次大小是 1。
     @torch.inference_mode()
     def classify(self, samples):
         x = [
             torch.as_tensor(np.stack([s[k] for s in samples])[None], dtype=torch.float32)
             for k in ("pose", "flow", "interaction")
         ]
+        # softmax 把每个网络的输出换算成总和为 1 的类别分数，再对多个网络取平均。
         scores = torch.stack([net(x).softmax(-1) for net in self.nets]).mean(0)[0]
         result = judge_window(samples, int(scores.argmax()))
         result["model_scores"] = dict(zip(NAMES[:3], scores.tolist(), strict=True))
         return result
 
+    # 持续产出时间、画面、特征和结果。classify_every 控制几帧重新分类一次，特征仍需逐帧更新。
     def stream(self, frames, *, predict_pool=None, classify_every=1):
         state = {"prior": {}, "serial": 0}
         history = deque(maxlen=WINDOW)
@@ -88,6 +94,7 @@ class ActionEngine:
                 h, pose, flow, last = features.analyze(frame, hands, j, last)
                 local = association.local_search(self.small, frame, h * 800) if j % config.actions.local_interval == 0 else []
                 boxes = job.result() if job is not None else self.full.predict(frame)
+                # 下划线接收此处不用的返回值。links 用于检查手物配对，interaction 是送入分类器的数值特征。
                 links, _, interaction = association.link(h * 800, boxes, local, state, j)
                 sample = dict(
                     hands=h,

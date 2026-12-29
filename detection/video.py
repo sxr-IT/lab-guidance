@@ -1,3 +1,4 @@
+# 单独目标检测的视频入口。读入原片、选择推理时刻、绘制并编码，另存检测数据便于复查。
 """选择本地视频，检测器材与刻度线，导出 MP4 和原片坐标。"""
 from lab_config import config
 import argparse
@@ -62,6 +63,7 @@ def choose_video(title="选择需要做目标检测的视频", initialdir=None):
     return Path(picked) if picked else None
 
 
+# 由输入文件和运行模式确定输出位置，视频负责展示，报告用于后续程序读取。
 def output_paths(requested, source, scale_only=False):
     if requested is not None:
         video = requested.expanduser().resolve()
@@ -88,6 +90,7 @@ def output_paths(requested, source, scale_only=False):
         return directory / f"{stem}.mp4", directory / "detections.json", directory
 
 
+# detect_fps 决定每秒重新检测几次。阅读循环时区分需要推理的帧和只需要写入视频的帧。
 def export_video(source, output, report, args, publish_frame=None):
     import cv2
     from PIL import Image
@@ -274,6 +277,7 @@ def export_video(source, output, report, args, publish_frame=None):
             temporary_report.unlink(missing_ok=True)
 
 
+# 耗时的检测和编码放到后台，前台使用最新可用帧刷新窗口。
 def export_with_preview(source, output, report, args):
     import tkinter as tk
     from collections import deque

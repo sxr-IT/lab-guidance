@@ -1,3 +1,4 @@
+# 把识别出的零散文本合成有起止时间的事件，再将文字与同一视频的器材记录关联。
 """对教学视频逐帧定位文字段，识别代表帧并按原片时钟输出。"""
 import hashlib
 import json
@@ -11,12 +12,14 @@ from .regions import scan
 REVIEWS = json.loads(Path(__file__).with_name("reviewed.json").read_text(encoding="utf-8"))
 
 
+# 在化学式和浓度上下文中处理易混字符，避免全局替换误伤普通句子。
 def normalize(text):
     # 仅在化学式或浓度上下文修正常见的字形混淆，不推断用量。
     text = re.sub(r"(?<![A-Za-z])HC[I1](?![a-zA-Z])", "HCl", text)
     return re.sub(r"(?<![A-Za-z0-9])O\.(\d+)(?=\s*M\b)", r"0.\1", text)
 
 
+# 根据所在行和横向位置组织多块文字，保留同一画面中并列的说明。
 def join_lines(lines):
     rows = []
     bottom = -1
@@ -28,6 +31,7 @@ def join_lines(lines):
     return "\n".join("  |  ".join(x["text"] for x in row) for row in rows)
 
 
+# 合并重复段并处理渐变，避免把一条字幕当作几十次独立操作。
 def consolidate(groups, fps):
     # 对于渐变过渡页，仅保留稳定内容，不混淆连续出现的不同操作。
     merged = []
@@ -38,6 +42,7 @@ def consolidate(groups, fps):
     return merged
 
 
+# 对候选事件读取代表帧并识别，将帧位置转换成视频时间。
 def recognize_events(cap, groups, fps, out):
     reader = Reader()
     frames = out / "frames"
@@ -86,6 +91,7 @@ def recognize_events(cap, groups, fps, out):
     return segments
 
 
+# 核对录像来源后再按时间关联，防止混入另一场实验的检测框。
 def detection_links(report, path):
     """按同源原片帧号建立可选的视觉记录索引，不把最近的旧框当作同期证据。"""
     data=json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -100,6 +106,7 @@ def detection_links(report, path):
             if seg["start_frame"] <= f["source_frame_index"] < seg["end_frame_exclusive"]]
 
 
+# 从区域扫描到文字事件，再到报告导出。排查缺字时先看候选区域有没有被选中。
 def extract(source, out, start=0, end=None, detections=None):
     from .report import export
     source=source.expanduser().resolve()

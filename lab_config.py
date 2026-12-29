@@ -1,3 +1,4 @@
+# config.yaml 是可调参数表。这里负责把文件内容变成可用点号访问的配置，并尽早发现拼写和取值错误。
 """从工程根目录读取参数。仅在程序启动时读取，整次识别使用同一份配置。"""
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,6 +48,7 @@ SCHEMA = {
 
 
 class ConfigLoader(yaml.SafeLoader):
+    # 普通字典会让后出现的同名键覆盖旧值。在读取 YAML 时检查重复键，便于定位配置错误。
     def construct_mapping(self, node, deep=False):
         mapping = super().construct_mapping(node, deep)
         if len(mapping) != len(node.value):
@@ -54,6 +56,7 @@ class ConfigLoader(yaml.SafeLoader):
         return mapping
 
 
+# 把实际键集合和预期集合比较。新增参数时要同步修改配置文件和本模块的校验规则。
 def check_keys(values, expected, prefix=""):
     if not isinstance(values, dict):
         raise ValueError(f"{prefix or '配置文件'} 应为键值表，请检查缩进")
@@ -65,6 +68,7 @@ def check_keys(values, expected, prefix=""):
             raise ValueError(f"缺少参数 {prefix}{key}")
 
 
+# 从磁盘读入并验证配置。其他模块导入 config 后直接读属性，改文件后需要重启进程。
 def load_config(path=CONFIG_PATH):
     values = yaml.load(path.read_text(encoding="utf-8-sig"), Loader=ConfigLoader)
     check_keys(values, SCHEMA)

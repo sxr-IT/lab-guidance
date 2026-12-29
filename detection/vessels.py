@@ -1,3 +1,4 @@
+# 通过形状特征复核相似容器，尤其关注杯嘴、瓶颈和洗瓶导管等容易区分类别的区域。
 """四类容器复判。参考库包含 18 个实拍轮廓，每个轮廓保留 7 种裁剪。"""
 
 import cv2
@@ -13,6 +14,7 @@ MIN_SIMILARITY = {"烧杯": 0.76, "试剂瓶": 0.80, "洗瓶": 0.70, "锥形瓶"
 MIN_MARGIN = 0.12
 
 
+# 把图像分成小格统计不同方向的梯度，得到描述轮廓的向量，思路与方向梯度直方图相同。
 def descriptor(gray, rect):
     # 给外接框留少量边缘，以覆盖探出检测框的杯嘴和洗瓶导管。
     x, y, r, b = rect
@@ -43,6 +45,7 @@ def descriptor(gray, rect):
     return hist
 
 
+# 给不同器材的关键部位分配不同权重，让相似的主体轮廓不至于掩盖局部差异。
 def focus_masks():
     y, x = np.mgrid[0:12, 0:8]
     side = np.abs(x - 3.5)
@@ -70,6 +73,7 @@ def focus_masks():
     return masks
 
 
+# 归一化向量长度，使后续相似度更侧重形状方向。
 def unit(vector):
     return vector / max(np.linalg.norm(vector), 1e-8)
 
@@ -89,6 +93,7 @@ class VesselVerifier:
             ):
                 raise ValueError(f"{name}的参考轮廓无效，请检查 {weights}")
 
+    # 比较候选与各类别的参考特征，再按类别检查最低相似度，避免仅凭最高分强行分类。
     def verify(self, gray, rect, item):
         original = item["name"]
         if original not in self.templates:

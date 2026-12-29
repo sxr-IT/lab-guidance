@@ -1,3 +1,4 @@
+# PP-OCRv4 行识别。模型按位置输出字符分数，解码后得到整行文字和平均置信度。
 """本地 PP-OCRv4 中文行识别。使用 ONNX 内置词表，不发起网络请求。"""
 from lab_config import config
 from pathlib import Path
@@ -20,6 +21,7 @@ class Reader:
         if len(self.chars) != self.net.get_outputs()[0].shape[-1]:
             raise ValueError("OCR 词表与模型输出不匹配")
 
+    # 调整输入图像以适应模型，再从每个输出位置选择分数最高的字符编号。
     def recognize(self, image):
         h, w = image.shape[:2]
         width = min(1600, max(16, round(w * 48 / h)))
@@ -28,12 +30,14 @@ class Reader:
         data[0, :, :, :width] = buf.transpose(2, 0, 1).astype(np.float32) / 127.5 - 1.
         pred = self.net.run(None, {self.key: data})[0][0]
         ids = pred.argmax(1)
+        # CTC 贪心解码。去掉空白编号 0 和紧邻的重复编号，中间隔着空白的同一个字可以保留两次。
         take = (ids != 0) & np.r_[True, ids[1:] != ids[:-1]]
         if not take.any():
             return "", 0.
         text = "".join(self.chars[int(i)] for i in ids[take]).strip()
         return text, round(float(pred.max(1)[take].mean()), 4)
 
+    # 尝试不同的图像处理结果，比较识别分数并挑选可用的行。
     def line(self, crop, kind):
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
         versions = [crop]
@@ -48,6 +52,7 @@ class Reader:
         results = [self.recognize(v) for v in versions]
         return max(results, key=lambda r:r[1] if len(r[0])>1 else 0)
 
+# 从帧中裁出候选文字区域，低于配置阈值的结果不进入返回列表。
 def read_frame(reader,frame,kind):
     from .regions import layout, regions
     actual, mask=layout(frame)

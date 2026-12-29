@@ -1,7 +1,9 @@
+# 用有限状态机记录实验进度。stage 表示已核对到哪一步，动作标签和实验步骤是不同层次的信息。
 """将定稿语音与同期器材、动作对齐。只记录证据，不认证实验完成。"""
 from collections import deque
 import re
 
+# 列表顺序决定期望的实验顺序。每项第一部分是步骤名，第二部分是能命中该步骤的表达式。
 STEPS = [
     ("初读", r"初始读数|初读数?|起始读数|滴定前.{0,4}读数"),
     ("开始滴定", r"(?:开始|进行|准备|继续)(?:酸碱)?滴定(?!管)"),
@@ -10,6 +12,7 @@ STEPS = [
 ]
 ACTIONS = {"摇瓶": r"摇瓶|摇动锥形瓶|摇动瓶子|摇动锥瓶|摇晃锥形瓶|摇匀锥形瓶|振摇锥形瓶",
            "倾倒": r"倾倒|倒入|倒进|将溶液加入滴定管", "持稳": r"持稳|保持.{0,4}稳定|稳住"}
+# 同一句话若含否定、疑问或计划用语，就不能直接当成已经执行的动作。
 BLOCK = re.compile(r"不|未|没|别|请|避免|如果|假如|能否|不要|是否|错误|能不能|可否|需要|准备|打算|将要|吗|应该|怎么|[?？]")
 REMIND = {"开始滴定": "请核对是否已经记录初始读数。", "终点": "请核对本轮滴定的起始记录。",
           "终读": "请先核对终点记录，再检查最终读数。"}
@@ -21,12 +24,14 @@ class Procedure:
         self.actions = deque(maxlen=600)
         self.last = None
 
+    # 保留近期动作证据，等语音定稿后再按时间回查。
     def observe(self, row):
         if row.get("strict_action") is not None:
             if row.get("cut") or (self.actions and row["seconds"] <= self.actions[-1]["seconds"]):
                 self.actions.clear()
             self.actions.append(row)
 
+    # 先过滤歧义，再对照器材和动作，最后检查步骤顺序。查看 stage_before 与 stage_after 就能知道是否推进。
     def align(self, speech, frames):
         from alignment.match import match
         if speech.get("partial") or speech.get("incomplete"):
@@ -91,6 +96,7 @@ class Procedure:
             return result
         if idx == 0:
             self.stage = 1
+        # 只有当前进度与本句指向的步骤衔接时才向前走。重复说同一步不能连续推进。
         elif self.stage == idx:
             self.stage += 1
         elif self.stage == idx + 1:

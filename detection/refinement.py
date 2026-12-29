@@ -1,3 +1,4 @@
+# 对初步检测做二次检查，利用器材轮廓和背景类别排除墙面、衣物等干扰。
 """在刻线匹配和跟踪之间检查背景、管壁及四类容器轮廓。"""
 
 import json
@@ -42,6 +43,7 @@ def straighten(gray, polygon, tube):
     )
 
 
+# Sobel 分别计算横向、纵向灰度变化，便于区分管壁与瓶口等边缘。
 def measure(gray, polygon, tube):
     crop = straighten(gray, polygon, tube)
     smoothed = cv2.GaussianBlur(crop, (5, 5), 1.0)
@@ -63,6 +65,7 @@ def measure(gray, polygon, tube):
     )
 
 
+# 检查是否存在方向合适的长直边，为细长管身提供额外证据。
 def axis_support(crop):
     """校正后，找与框长轴平行的最长连续边，长度按框高归一化。"""
     lines = cv2.HoughLinesP(cv2.Canny(crop, 30, 80), 1, np.pi / 360, 30, minLineLength=55, maxLineGap=10)
@@ -90,6 +93,7 @@ def competing_tube(box, items):
     return False
 
 
+# 先根据候选判断是否值得运行分割，避免每个框都付出同样的计算开销。
 def needs_background(box, items):
     if box["scale_verified"]:
         return False
@@ -130,6 +134,7 @@ class Refinement:
         )
         self.ids = {name: self.model.config.label2id[name] for name in ("person", "wall")}
 
+    # 为画面位置分配语义类别，供候选框检查与人物、墙面重叠的程度。
     @torch.inference_mode()
     def segment(self, frame):
         rgb = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
@@ -140,6 +145,7 @@ class Refinement:
         )
         return scores[0].argmax(0).byte().cpu().numpy()
 
+    # 汇总几何和背景证据，决定哪些候选应保留。
     def apply(self, frame, items):
         """返回待移除框的索引。分割只在可能改变取舍时运行，每帧最多一次。"""
         if not items:

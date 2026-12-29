@@ -1,3 +1,4 @@
+# 把彩色画面转换为手部姿态和整幅画面的运动信息。上一帧的状态由 last 传入，新状态随返回值交给下一帧。
 """手机或教学视频缩放到 800 像素宽后提取掌心、关节与光流。"""
 from lab_config import config
 
@@ -7,6 +8,7 @@ import numpy as np
 import mediapipe as mp
 
 
+# 创建 MediaPipe 手部关键点检测器。视频模式利用连续帧的信息，同一段视频需要递增的时间戳。
 def detector(model_file):
     vis = mp.tasks.vision
     return vis.HandLandmarker.create_from_options(
@@ -21,6 +23,7 @@ def detector(model_file):
     )
 
 
+# 手的位置、手自身的形状以及与上一帧的位移分别反映手在哪里、怎样握持、向哪里运动。
 def analyze(f, det, j, last):
     rgb = cv2.cvtColor(f, cv2.COLOR_BGR2RGB)
     res = det.detect_for_video(
@@ -62,7 +65,9 @@ def analyze(f, det, j, last):
     ]
     if prev is None:
         prev = g
+    # 稠密光流为每个像素估计横向和纵向位移。相机移动也会产生光流，所以判断动作还要看手和瓶。
     flow = cv2.calcOpticalFlowFarneback(prev, g, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    # 每个像素的运动幅度等于横向位移平方与纵向位移平方之和的平方根。
     mag = np.linalg.norm(flow, axis=-1)
     roi = mag >= max(np.percentile(mag, 96), 0.18)
     v = flow[roi].mean(0) if roi.any() else np.zeros(2)

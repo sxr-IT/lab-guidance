@@ -1,3 +1,4 @@
+# 综合模式的器材检测分两步。CombinedDetector 产生观测，DisplayTracks 维护预览框的位置和寿命。
 """综合录像的滴定管复核和显示框稳定处理。"""
 from lab_config import config
 from detection.detector import analyze_candidates, create_detector, options
@@ -5,6 +6,7 @@ import numpy as np
 import cv2
 
 
+# 比较两个候选所占区域，用于判断它们是否可能来自同一器材。
 def overlap(a, b):
     a, b = np.asarray(a["xyxy"]), np.asarray(b["xyxy"])
     common = np.maximum(0, np.minimum(a[2:], b[2:]) - np.maximum(a[:2], b[:2]))
@@ -12,6 +14,7 @@ def overlap(a, b):
     return area / max(1, (a[2:]-a[:2]).prod() + (b[2:]-b[:2]).prod() - area)
 
 
+# 同一根细管的旋转框稍微偏转，重叠就会大幅下降。这里额外检查重复的管身候选。
 def duplicate_tube(candidate, stronger):
     if overlap(candidate, stronger) > 0.2:
         return True
@@ -31,10 +34,12 @@ class CombinedDetector:
         self.scan_in = 0
         self.zoom = False
 
+    # 用辅助模型复查主模型可能漏掉的细管，坐标要与主检测结果处于同一画面尺度。
     def predict_reference(self, frame, image):
         same_size = max(1024, self.reference.size) == max(1024, self.primary.size)
         return self.reference.predict(frame, prepared=image if same_size else None)
 
+    # 利用本帧候选和历史状态决定是否复查。切镜之后不能把上一镜头的器材延续到新画面。
     def review(self, frame, image, tubes, cut):
         self.reference.size = config.burette.zoom_size if self.zoom else config.burette.review_size
         reference = self.predict_reference(frame, image)
@@ -46,6 +51,7 @@ class CombinedDetector:
             b["label"] == "burette" and b["score"] >= config.burette.review_confidence for b in reference)
         return reference
 
+    # 按检测、复核、刻线分析的顺序阅读。注意同一帧的多个候选不一定对应多件器材。
     def analyze(self, frame, cut):
         if cut:
             self.previous.clear()
@@ -101,6 +107,7 @@ class DisplayTracks:
         self.history = []
         self.gray = None
 
+    # 在相邻帧之间寻找同一批特征点，估计框应移动多少。跟随结果只用于显示。
     def follow(self, old, gray, scale):
         # 短暂漏检时，从管壁或瓶身上的角点估计位移。缺少可靠匹配就撤掉旧框。
         mask = np.zeros_like(gray)
@@ -123,6 +130,7 @@ class DisplayTracks:
         return dict(old, gap=old.get("gap", 0)+1, polygon=poly.tolist(),
                     xyxy=np.r_[poly.min(0), poly.max(0)].tolist())
 
+    # 合并本帧检测和历史轨迹。跟踪编号用于跨帧对应，类别名相同的两个瓶子也可能有不同编号。
     def update(self, objects, cut, frame, width):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         remaining = [] if cut else self.history.copy()

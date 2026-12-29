@@ -1,3 +1,4 @@
+# 综合录像入口。原片用于检测和输出，缩小的帧用于动作分析。用视频时间把画面、语音和文字合到一起。
 """在同一原片时间轴上显示器材、动作、语音和教学文字。"""
 from lab_config import config
 import argparse
@@ -32,6 +33,7 @@ def parse(argv):
     return args
 
 
+# 保存上一次画面文字的识别状态，避免每帧都运行一次文字模型。
 class ScreenText:
     def __init__(self):
         from ocr.reader import Reader
@@ -57,6 +59,7 @@ class ScreenText:
         return self.value
 
 
+# publish 用于向预览端交付画面。按处理顺序读内部函数时，先看 parallel_frames，再看 draw_group。
 def run(args, source, publish=None, keep_alive=None):
     os.environ.setdefault("YOLO_CONFIG_DIR", str(args.out.resolve() / ".yolo"))
     from actions.engine import ActionEngine
@@ -119,6 +122,7 @@ def run(args, source, publish=None, keep_alive=None):
                 small = frame[::6, ::6]
                 cut = last is None or cv2.absdiff(small, last).mean() > 30
                 last = small.copy()
+                # submit 立刻返回待完成的任务。原片检测和动作特征提取可以同时进行，取结果时再等待。
                 job = analysis.submit(analyze_original, video.original, cut)
                 group, video.pending = video.pending, []
                 yield t, frame, job, group
@@ -133,6 +137,7 @@ def run(args, source, publish=None, keep_alive=None):
                 jobs.append((job, group))
                 yield t, frame
 
+        # stream 是逐帧生成器。这里只建立处理链，后面迭代时才会按需计算下一帧。
         results = stack.enter_context(closing(engine.stream(parallel_frames(), predict_pool=prediction)))
         audio = stack.enter_context(closing(listener.updates()))
         sink = stack.enter_context(encoder(folder / "combined.mp4", rate))
@@ -197,6 +202,7 @@ def run(args, source, publish=None, keep_alive=None):
                 if writing is not None:
                     writing.result()
                 group, pending = pending[:-1], pending[-1:]
+                # 绘制一组帧需要前后两次分析结果，这样可以在两次检测之间平滑移动显示框。
                 writing = drawing.submit(draw_group, group, previous, current)
                 exported += len(group)
             previous = current
@@ -217,6 +223,7 @@ def run(args, source, publish=None, keep_alive=None):
     print(f"识别完成，共导出 {exported} 帧。结果保存在 {folder}", flush=True)
 
 
+# 预览时钟和推理时钟分开。预览落后时允许跳过屏幕更新，文件导出仍按原流程写帧。
 def preview_export(args, source):
     import detection
     import cv2

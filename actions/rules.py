@@ -1,9 +1,11 @@
+# 模型的分数只描述画面像哪类动作。这里根据方向、速度、器材和手部配对检查这个判断。
 """以最近 24 帧的可见证据复核动作，输出常规和谨慎两种判断。"""
 
 import numpy as np
 from .motion import flasks
 
 
+# 用手物交互和光流修正原始类别，返回动作编号，编号对应 actions 中的 NAMES。
 def correct(a, motion, prior):
     moving = np.percentile(motion[1:, 3], 75) > 0.3
     tilted = a[:, 9] > 0.4
@@ -22,6 +24,7 @@ def correct(a, motion, prior):
     return int(prior)
 
 
+# 从窗口中取出可用于判断方向的位移，供后续统计换向次数。
 def velocities(w):
     out = []
     for j, t in enumerate(w):
@@ -34,6 +37,7 @@ def velocities(w):
     return out
 
 
+# 把逐帧轨迹压缩成窗口统计量。切镜以后需要重新积累运动，不应把前后两个场景连成一次摇瓶。
 def summarize(w, rows):
     # Reset geometric evidence after a cut, preserving the previous classifier as fallback.
     cut = max([j for j, t in enumerate(w) if t["cut"]] or [0])
@@ -87,6 +91,7 @@ def summarize(w, rows):
     )
 
 
+# 从上往下看每个提前返回。往复运动支持摇瓶，持续可见的斜管和双手姿态可支持倾倒。
 def decide(base, f, use_track=True, use_line=True, allow_skip=True):
     if base < 0:
         return -1, "收集两秒画面"
@@ -121,6 +126,7 @@ def decide(base, f, use_track=True, use_line=True, allow_skip=True):
     return base, "沿用原手物交互判断"
 
 
+# 谨慎模式复查摇瓶证据。只向一侧移动可能是在搬瓶，连续性不足就输出待确认。
 def guard(r, w):
     if r["final"] != 2:
         return r["final"], r["why"]

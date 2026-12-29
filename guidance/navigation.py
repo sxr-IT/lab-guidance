@@ -1,3 +1,4 @@
+# 将视觉、语音和画面文字的证据合并。先确认当前动作，再预测下一动作，最后检查能否播报。
 """王会丽论文第3、4章的滴定场景适配。分数不是实测准确率。"""
 from collections import Counter, deque
 from math import log2, sqrt, isfinite
@@ -19,10 +20,12 @@ HINTS.update({"持稳":"请留意器材是否保持稳定。","倾倒":"请核�
 VERSION = "titration-bn3h"
 
 
+# 信息熵等于各类别概率乘以自身概率的以二为底的对数，求和后取负。分数越均匀，判断越不确定。
 def entropy(p):
     return -sum(x * log2(x) for x in p if x > 0)
 
 
+# 各来源先分别归一化，再依据自身确定程度以及与其他来源的一致程度分配权重。
 def fusion(inputs):
     """单类焦元及全集。对相关的画面字幕降权，未分配质量留给未知。"""
     sources = {}
@@ -34,6 +37,7 @@ def fusion(inputs):
         return dict(scores={}, unknown=1., conflict=0., weights={})
     raw = {}
     for k, p in sources.items():
+        # Jensen–Shannon 散度等于平均分布的熵减去两个分布各自熵的平均值。越小表示意见越接近。
         js = [entropy([(x+y)/2 for x,y in zip(p,q)]) - (entropy(p)+entropy(q))/2
               for j,q in sources.items() if j != k]
         # 用与其他通道的平均相似度估计可信度，移除贡献用相似度和近似。
@@ -46,14 +50,17 @@ def fusion(inputs):
         reliability = {"ocr": .4, "speech": .8, "vision": .95}[k] * (.5+.5*weights[k])
         b = [x*reliability for x in p]
         u = 1-reliability
+        # 同一类别的联合支持来自三种情况。双方都支持它，或一方支持而另一方保留未知。
         joint = [x*y + x*u + unknown*y for x,y in zip(mass,b)]
         normalizer = sum(joint)+unknown*u
+        # 累计保留没有发生冲突的比例，最后用 1 减去它得到综合冲突量。
         survival *= normalizer
         mass = [x/normalizer for x in joint]
         unknown = unknown*u/normalizer
     return dict(scores=dict(zip(LABELS,mass)), unknown=unknown, conflict=1-survival, weights=weights)
 
 
+# 按时间截取器材和文字线索，保留反例标记，避免把教学中的错误示范当作正面证据。
 def context(frames, start, end, patterns):
     names, words = set(), set()
     for f in frames:
@@ -66,6 +73,7 @@ def context(frames, start, end, patterns):
     return sorted(names), sorted(words)
 
 
+# 同一动作段可能包含多帧。先汇总每类分数，再检查动作、语音与文字是否互相矛盾。
 def evidence(rows, frames, patterns, speech=None):
     start, end = rows[0]["seconds"], rows[-1]["seconds"]
     objects, words = context(frames, start-.55, end+.001, patterns)
@@ -86,6 +94,7 @@ def evidence(rows, frames, patterns, speech=None):
     return info
 
 
+# 从复核记录按版本、情境和独立场次筛选样本。连续多帧来自同一场实验，不能重复计入验证次数。
 def validation(path=None):
     """每种转移每个独立场次只采一条，重复场次一律剔除。"""
     path = Path(path) if path else Path(__file__).with_name("review.csv")
@@ -107,6 +116,7 @@ def validation(path=None):
     return counts
 
 
+# 用 Wilson 置信区间下限衡量准确率的不确定性。样本很少时，即便全部命中，下限仍可能不够高。
 def reliability(counts, key):
     data = counts.get(key, {})
     n, k = sum(data.values()), data.get(NEXT[key],0)
@@ -132,6 +142,7 @@ class Navigation:
         self.network = TemporalBayes()
         self.hands = deque(maxlen=120)
 
+    # 把当前动作交给时序模型。模型选择暂缓时保留原因，但不发出下一动作提示。
     def anticipate(self, event):
         result = self.network.infer(event)
         event["scene"] = self.network.scene
@@ -152,12 +163,14 @@ class Navigation:
             key="配液:"+key
         self.issued.discard(key)
         prob = result["distribution"][target]
+        # 同时检查当前动作质量、预测概率、领先幅度和历史量。语音还要通过独立场次的验证门槛。
         ready = (event.get("hand_count") is not None and event["scores"].get(label,0) >= .55 and prob>=.80
                  and result["margin"]>=.30 and result["history_count"]>=5)
         pred = self.predict(key,t,ready)
         pred.update(transition_probability=prob,scene=self.network.scene,**result)
         return pred
 
+    # 把连续一致的帧合成一个动作事件。常规和谨慎结果分歧时重新积累，避免每帧都触发预测。
     def observe(self, row, frames, stage, patterns):
         t = row["seconds"]
         label = row.get("action")
@@ -198,6 +211,7 @@ class Navigation:
         self.previous = label
         return event
 
+    # 把情境键映射为候选提示，分别记录当下证据是否充分和最终是否允许播报。
     def predict(self,key,t,ready):
         if key not in NEXT or key in self.issued:
             return

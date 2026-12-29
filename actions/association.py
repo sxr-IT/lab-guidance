@@ -1,3 +1,4 @@
+# 解决画面中哪只手正在接触哪件器材。局部补检、握持评分、跨帧对应依次减少背景干扰。
 """手指到旋转框的距离、局部旋转补检和手物关联特征。"""
 from lab_config import config
 
@@ -5,6 +6,7 @@ import cv2
 import numpy as np
 
 
+# 围绕手的位置选取局部区域，让小器材在检测器输入中占更多像素。
 def local_views(f, p):
     x, y = p.mean(0)
     side = int(np.clip(max(np.ptp(p, axis=0)) * 4.6, 160, 640))
@@ -17,6 +19,7 @@ def local_views(f, p):
         ), cv2.invertAffineTransform(m)
 
 
+# 把局部区域检测到的框换回原画面坐标，否则无法和全图的手部坐标比较。
 def local_search(det, f, h):
     boxes = []
     for hand, p in enumerate(h):
@@ -42,6 +45,7 @@ def local_search(det, f, h):
 types = ["滴定管", "移液管", "试剂瓶", "洗瓶", "烧杯", "锥形瓶", "容量瓶", "量筒"]
 
 
+# 多个指尖和手掌关键点同时靠近候选框时，接触证据比单个指尖经过更强。
 def grip(hand, b):
     size = max(12, float(np.ptp(hand, axis=0).max()))
     contour = np.array(b["polygon"], np.float32)
@@ -61,10 +65,12 @@ def grip(hand, b):
     )
 
 
+# 这里计算两点的欧氏距离，距离越小表示两点越近。
 def dist2(a, b):
     return float(np.linalg.norm(a - b))
 
 
+# 用相邻帧位置接近程度延续手的编号。跳变太大时重新编号，避免拼接两只不同的手。
 def track(h, prior):
     # Number current hands by proximity, with a new ID after a large jump.
     remaining = list(prior)
@@ -79,6 +85,7 @@ def track(h, prior):
     return current
 
 
+# 把器材类别转成一组 0 和 1，再拼接几何信息，供时序网络处理。
 def encode(b):
     lab = b["name"]
     tilt = abs(b["tilt_deg"]) / 90
@@ -90,6 +97,7 @@ def encode(b):
     ]
 
 
+# 综合全图框、手旁小区域和历史配对。允许手暂时没有对应器材，避免把远处的试剂瓶算成手持。
 def link(h, boxes, local, state, j):
     ids = track(h, state["prior"])
     for i, p in enumerate(h):

@@ -1,3 +1,4 @@
+# 检测总入口。先选模型得到候选框，再看刻度、器材复核和跟踪结果，最后绘制。
 """滴定器材检测。视频模式输出可复核的逐帧记录，摄像头模式显示实时取帧的预测。"""
 from lab_config import config
 import argparse
@@ -51,6 +52,7 @@ def options(argv=None):
         p.error("--threshold 必须在 0 和 1 之间")
     return args
 
+# 按参数创建检测后端。阅读具体模型时，先确认当前命令选中了哪个分支。
 def create_detector(args, tracking=True):
     legacy = getattr(args, "profile", "standard") == "shape" or getattr(args, "model", MODEL_DIR) != MODEL_DIR
     if legacy and args.backend == "yolo":
@@ -67,12 +69,14 @@ def create_detector(args, tracking=True):
     return InstrumentDetector(args, CLASSES, tracking=tracking)
 
 
+# 单帧统一入口，输入是图像，输出分为器材列表和刻度列表。
 def analyze_frame(detector, frame):
     if detector is None:
         return [], detect_scales(frame)
     return analyze_candidates(detector, frame, detector.predict(frame), detector.threshold)
 
 
+# 候选阈值负责保留可疑细管，最终阈值决定哪些框直接通过。弱候选需要额外刻线证据。
 def analyze_candidates(detector, frame, items, threshold, *, search_background=True):
     scales = detect_scales(frame, items, search_background=search_background)
     if not isinstance(detector, InstrumentDetector):
@@ -103,6 +107,7 @@ def analyze_candidates(detector, frame, items, threshold, *, search_background=T
     return retained, scales
 
 
+# 这个后端把图像和类别描述一起送入模型，旋转框 YOLO 的实现在 instruments.py。
 class Detector:
     name = "Grounding DINO Tiny"
 
@@ -140,11 +145,13 @@ class Detector:
             return []
         centers, sizes = boxes[:, :2], boxes[:, 2:]
         corners = torch.cat((centers - sizes / 2, centers + sizes / 2), dim=1).clamp(0, 1)
+        # 非极大值抑制先保留高分框，再去掉与它重叠过多的低分框，减少一件器材出现多个框。
         keep = nms(corners, scores, 0.50)
         pixels = (corners * torch.tensor([w, h, w, h])).round().int()
         return [dict(label=self.labels[ids[i]], name=CLASSES[self.labels[ids[i]]],
                      score=round(scores[i].item(), 3), xyxy=pixels[i].tolist()) for i in keep]
 
+# 把检测数据转换成框和文字，调节颜色或字号可以从这里找绘制代码。
 def annotate(frame, items, title, *, max_width=1024):
     src = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
     w = min(max_width, src.width)
@@ -260,6 +267,7 @@ def save_clip(args, det):
     Path(str(base) + ".json").write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"{base}.mp4 · {len(records)} frames")
 
+# 从摄像头获取画面并调用检测器，完整的语音和动作联动入口在 live.py。
 def camera(args, det):
     from concurrent.futures import ThreadPoolExecutor
 

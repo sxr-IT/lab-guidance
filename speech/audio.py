@@ -1,3 +1,4 @@
+# 通过 FFmpeg 将不同音频来源转换成统一的 PCM 波形，让后续算法按相同采样率处理。
 """Decode the first audio track on the source timeline, or a Windows microphone."""
 from contextlib import contextmanager
 from pathlib import Path
@@ -17,6 +18,7 @@ def ffmpeg():
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+# 列出系统可用的音频输入，供现场模式选择设备。
 def microphones():
     proc = subprocess.run(
         [ffmpeg(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
@@ -25,6 +27,7 @@ def microphones():
     return re.findall(r'"(.+)" \(audio\)', proc.stderr)
 
 
+# 按块读取音频。已处理采样点数除以采样率就是已经过的秒数。
 @contextmanager
 def pcm_reader(source, start, end, mic, *, on_open=None):
     cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin"]

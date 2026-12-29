@@ -1,3 +1,4 @@
+# 把算法中间量画出来，便于逐帧检查手部关键点、器材框和运动轨迹是否匹配。
 """生成当前时刻的动作回放，画面始终只使用已观察到的帧。"""
 
 from functools import lru_cache
@@ -15,6 +16,7 @@ GRAY = "#B6CBDD"
 FRAME_SIZE = (1280, 720)
 
 
+# 管理预览窗口的更新和关闭，将显示逻辑从动作分类器中分离。
 class ActionPreview:
     title = "Lab Guidance - Action Recognition"
 
@@ -73,6 +75,7 @@ def line(draw, points, color, width=3):
         draw.line(pts, fill=color, width=width, joint="curve")
 
 
+# 整理器材名称等显示信息，可与手部配对结果交叉检查。
 def instrument_labels(view, boxes, ratio, colors=None):
     draw = ImageDraw.Draw(view)
     face = font(23 if colors else 19)
@@ -122,6 +125,7 @@ def instrument_labels(view, boxes, ratio, colors=None):
                   font=face, anchor="lm", fill=DARK if colors else WHITE)
 
 
+# 准备轨迹视图，重点检查切镜后旧轨迹是否还残留。
 def tracking_view(frame, sample, trail, w, h):
     ratio = min(w / 800, h / frame.shape[0])
     view = Image.fromarray(frame[:, :, ::-1]).resize((round(800 * ratio), round(frame.shape[0] * ratio)))
@@ -129,6 +133,7 @@ def tracking_view(frame, sample, trail, w, h):
     return view
 
 
+# 在画面上绘制追踪线索。绘制前要把手的坐标与当前显示尺寸对应。
 def draw_tracking(view, sample, trail, ratio):
     o = ImageDraw.Draw(view)
     track = sample["track"]
@@ -180,6 +185,7 @@ def draw_tracking(view, sample, trail, ratio):
         instrument_labels(view, sample["instruments"], ratio)
 
 
+# 将单帧图像、动作判断与辅助信息组成预览或输出帧。
 def render(frame, sample, result, seconds, trail, captions=None):
     out = Image.new("RGB", FRAME_SIZE, DARK)
     d = ImageDraw.Draw(out)
@@ -233,6 +239,7 @@ def render(frame, sample, result, seconds, trail, captions=None):
     return out.tobytes()
 
 
+# 集中处理视频写入格式、尺寸和播放速度。
 def writer(path):
     encoder = write_frames(
         str(path),

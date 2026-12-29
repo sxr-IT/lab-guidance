@@ -1,3 +1,4 @@
+# 跟踪器材的实际位移。这里跟踪少量角点，和 features 中覆盖整幅画面的稠密光流互为补充。
 """从瓶身角点估计位移，跟踪双手之间的斜管边缘。"""
 
 import cv2
@@ -14,6 +15,7 @@ def handsize(h):
     return max(15, np.ptp(h, axis=0).max())
 
 
+# 将两手间的区域拉直，在局部画面找长边，用几何线索补充细管检测。
 def tube(gray, hands):
     if len(hands) != 2:
         return [], 0.0
@@ -58,6 +60,7 @@ def tube(gray, hands):
     return found, best / 132.0
 
 
+# 根据手的位置和上一帧目标筛选当前候选，尽量延续同一件器材。
 def candidates(row, hands, prev):
     possible = []
     for b in row["boxes"] + row["links"]:
@@ -86,6 +89,7 @@ def candidates(row, hands, prev):
     return max(possible, key=lambda a: a[0])[1] if possible else None
 
 
+# 用掩膜限定可追踪区域，减少无关背景角点参与后续位移计算。
 def maskof(gray, hands, b):
     mask = np.zeros_like(gray)
     if b is None:
@@ -100,6 +104,7 @@ def maskof(gray, hands, b):
     return mask
 
 
+# 先从前帧追到当前帧，再追回去。回不到原位置附近的角点匹配很可能不可靠。
 def optical(g0, g1, mask0, mask1):
     pts = cv2.goodFeaturesToTrack(g0, 80, 0.008, 5, mask=mask0, blockSize=5)
     if pts is None or len(pts) < 4:
@@ -123,6 +128,7 @@ def optical(g0, g1, mask0, mask1):
     moving = mag > 0.55
     if moving.sum() >= max(4, 0.23 * len(flow)):
         flow = flow[moving]
+    # 分别取水平、竖直位移的中位数，少量错误匹配就不容易拉偏整体方向。
     vel = np.median(flow, axis=0)
     return vel.round(3).tolist(), int(len(flow)), round(float(np.median(mag)), 3)
 
@@ -131,10 +137,12 @@ class MotionTracker:
     def __init__(self):
         self.prev = self.mask = self.center = None
 
+    # 每次处理一帧。透明瓶身容易透出静止背景，因此还要筛选运动一致的点。
     def step(self, frame, row):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         prev, mask, c = self.prev, self.mask, self.center
         hands = [p for p in np.asarray(row["hands"], np.float32) * 800 if p.any()]
+        # 比较相邻灰度图的平均绝对差。切镜产生的突然变化不能算作器材高速移动。
         cut = prev is None or cv2.absdiff(gray[::6, ::6], prev[::6, ::6]).mean() > 30
         line, support = tube(gray, hands)
         b = candidates(row, hands, c if not cut else None)

@@ -1,3 +1,4 @@
+# 离线语音流程。先分出人声片段，再用本地识别模型解码，结合化学术语生成带时间戳的文本。
 """Offline X-ASR recognition. All exported times use the original recording."""
 from lab_config import config
 from pathlib import Path
@@ -14,6 +15,7 @@ TERMS = HERE / "terms.txt"
 MODEL_ID = "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03"
 
 
+# 检查术语能否由模型词表表示，并准备识别后的词语修正，避免使用模型不认识的编号。
 def terminology(terms):
     """Only the built-in titration list enables homophone correction."""
     if terms is None:
@@ -35,6 +37,7 @@ def terminology(terms):
     return encoded, fixes
 
 
+# VAD 负责判断何时有人说话，ASR 负责把这段声音转成文字，两者分工不同。
 def engines(threads, terms, *, live=False):
     runtime = str(HERE / "runtime")
     if runtime not in sys.path:
@@ -73,6 +76,7 @@ def clock(seconds, decimal="."):
     return f"{hours:02d}:{minute:02d}:{sec:02d}{decimal}{ms:03d}"
 
 
+# 按照识别单元的时间位置切分原文，保留英文空格，并为字幕分配起止时间。
 def split_text(result, start, end):
     """Split long utterances only at boundaries supported by the decoder."""
     text = result.text.strip()
@@ -100,6 +104,7 @@ def split_text(result, start, end):
     yield begin, end, text[left:].strip()
 
 
+# 把音频块送入语音活动检测器，得到完整语音段后再解码。
 def recognize(source, start, end, threads, terms, mic=None):
     import numpy as np
     vad, model, fixes = engines(threads, terms)
@@ -164,6 +169,7 @@ def output_dir(stem):
             directory = base.with_name(f"{base.name}_{number}")
 
 
+# 同一份识别结果输出为不同格式，阅读文字、视频字幕和程序分析分别使用对应文件。
 def save(data, folder):
     folder.mkdir(exist_ok=True, parents=True)
     text, captions = [], []
@@ -184,6 +190,7 @@ def save(data, folder):
         print("所选范围未识别出有效语音。")
 
 
+# 封装从识别到写盘的完整流程，单独运行语音模块时从这里跟进。
 def transcribe(source, start=0.0, end=None, out=None, threads=config.performance.speech_threads, terms=TERMS, mic=None):
     if source:
         source = source.expanduser().resolve()

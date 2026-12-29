@@ -1,3 +1,4 @@
+# 从玻璃管上寻找成排刻线。关键线索是方向、局部明暗变化和间距规律，输出仍使用原图坐标。
 """Detect repeated graduation strokes on a burette in source-pixel coordinates."""
 import cv2
 import numpy as np
@@ -7,6 +8,7 @@ from .reading import read_scale
 STRIP_RADIUS = 84
 
 
+# 霍夫线段检测把边缘点连成直线，长直线提供可能的管身方向。
 def candidate_axes(gray):
     # Use long glass edges only to propose directions. Measure strokes at full resolution.
     h, w = gray.shape
@@ -37,6 +39,7 @@ def candidate_axes(gray):
             break
 
 
+# 以沿管方向和横跨管身方向建立局部坐标，让斜着的刻度也能逐行比较。
 def straighten(gray, center, along, across):
     radius = STRIP_RADIUS
     h, w = gray.shape
@@ -50,6 +53,7 @@ def straighten(gray, center, along, across):
     return strip, matrix
 
 
+# 比较暗线和上下邻域的亮度。两侧都亮时响应更强，可排除只有一侧变亮的边缘。
 def stroke_response(strip):
     # A dark tick is lighter on both sides along the tube. A lone edge is not a tick.
     response = np.zeros_like(strip)
@@ -57,6 +61,7 @@ def stroke_response(strip):
     return response
 
 
+# 把响应图中的相邻像素组成笔画候选，后续再检查它们是否排成刻度。
 def strokes(response):
     smoothed = cv2.blur(np.minimum(response, 50), (7, 1))
     mask = (smoothed >= 6).astype(np.uint8)
@@ -67,6 +72,7 @@ def strokes(response):
     boxes = stats[valid, :4]
     return boxes[np.argsort(boxes[:, 1])]
 
+# 先用两根候选刻线估计间距，向外寻找符合规律的刻线，再检查拟合偏差。
 def regular_rows(boxes):
     """Fit a run of long strokes, allowing gaps but never inventing missing lines."""
     if len(boxes) < 6 or len(boxes) > 600:
@@ -142,6 +148,7 @@ def regular_rows(boxes):
     slots = np.array(sorted(accepted))
     indices = [accepted[k] for k in slots]
     positions = y[indices]
+    # 拟合位置约等于序号乘间距再加起点。一次函数的斜率就是每格对应的像素数。
     step = np.polyfit(slots, positions, 1)[0]
     # Small repeated shapes in the background need more evidence.
     if len(indices) < (12 if step < 22 else 8) or len(indices) / (np.ptp(slots) + 1) < 0.6:
@@ -151,6 +158,7 @@ def regular_rows(boxes):
         return None
     return boxes[indices], step
 
+# 用主刻线间距缩小搜索范围，只记录图中有亮度证据的小刻线。
 def fine_strokes(response, rows, pitch):
     """Look for nine visible subdivisions between adjacent reference strokes."""
     if pitch < 32:
@@ -192,6 +200,7 @@ def fine_strokes(response, rows, pitch):
     return result
 
 
+# 将拉直区域的线段反向映射回原图，方便叠加到原始视频。
 def to_source(lines, matrix, shape):
     if not len(lines):
         return []
@@ -215,6 +224,7 @@ def instrument_axes(items):
         yield index, (points.mean(axis=0), along, np.array([along[1], -along[0]]))
 
 
+# 位置靠近且方向一致，才能把刻线归给某根器材，避免相邻滴定管串线。
 def associate(scale, items):
     # 仅在方向一致、刻线中心落在框内或接近框边时关联。
     centers = np.array(scale["reference_lines"]).reshape(-1, 2, 2).mean(axis=1)
@@ -235,6 +245,7 @@ def associate(scale, items):
         scale["track_id"] = items[index].get("track_id")
 
 
+# 先利用已有器材框搜索，再按需从背景补搜，兼顾速度和漏检。
 def detect_scales(frame, items=(), *, search_background=True):
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     candidates = []
@@ -271,6 +282,7 @@ def detect_scales(frame, items=(), *, search_background=True):
     return sorted(groups, key=lambda s: (s["reading_ml"] is None, "detection_index" not in s))
 
 
+# 同一根管的左右边缘可能分别生成一套刻线，比较拟合质量后去重。
 def unique_scales(candidates):
     # Competing edges of one tube can produce the same run. Retain the clearest fit.
     def strength(item):

@@ -24,6 +24,7 @@ details,#note{color:#4d6377;font-size:14px;white-space:pre-wrap}summary{cursor:p
 <div class="bar"><button id="prev">上一段</button><button id="next">下一段</button><button id="play">播放原片</button><button id="still">代表帧</button><button id="boxes">显示文字框</button><label class="load">选择原片<input id="pick" type="file" accept="video/*" hidden></label></div>
 <div id="desc"><div id="info"></div><div id="caption" aria-live="polite"></div><details id="extra"><summary>查看识别原文和位置</summary><div id="raw"></div></details><p id="note">选择右侧时间段查看原片帧。播放时文字随时间切换，若原片已移动，请重新选择同一视频。</p></div>
 </article><aside><div class="bar"><input id="search" type="search" placeholder="搜索操作、器材或实验现象" aria-label="搜索文字"><div id="total"></div></div><div id="queue"></div></aside></main>
+<!-- 页面与 OCR 报告配套使用。选择文字片段可跳转到对应画面，原片不可播放时使用截图。 -->
 <script>
 const data=/*DATA*/;
 const $=id=>document.getElementById(id), S=data.segments, v=$('movie');
@@ -31,6 +32,7 @@ let current=-1,last=0,buttons=[],blob;
 $('name').textContent=data.source_video.split(/[\\/]/).pop().replace(/\.[^.]+$/,'');
 v.src=data.video_url;
 const stamp=t=>new Date(Math.round(t*1000)).toISOString().slice(11,23);
+// 同步选中条目和当前时间，避免列表与画面指向不同片段。
 function sync(i){
  if(i===current && i>=0)return;
  current=i;
@@ -48,6 +50,7 @@ function sync(i){
 }
 function select(i){if(i<0||i>=S.length)return;sync(i);if(!v.hidden)v.currentTime=S[i].start_seconds}
 function still(){v.pause();v.hidden=true;$('photo').hidden=false;sync(last)}
+// 播放过程中按时间查找所属片段，让高亮位置随视频移动。
 function follow(){if(!v.hidden)sync(S.findIndex(s=>v.currentTime>=s.start_seconds&&v.currentTime<s.end_seconds))}
 function fallback(){still();$('note').textContent='原视频暂时无法播放。仍可浏览全部代表帧，或用“选择原片”重新指定本机视频。'}
 $('play').onclick=()=>{if(!S.length)return;v.hidden=false;$('photo').hidden=true;$('layer').hidden=true;$('boxes').textContent='显示文字框';v.currentTime=S[last].start_seconds;v.play().catch(fallback)};

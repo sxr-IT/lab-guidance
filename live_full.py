@@ -1,3 +1,4 @@
+# 完整现场模式。采集、语音、器材和动作分别运行，主循环通过队列收集结果。
 """摄像头、器材和动作各用自己的采集时间，推理繁忙时只保留最近的动作窗口。"""
 from lab_config import config
 from collections import deque
@@ -9,6 +10,7 @@ import time
 from actions import FPS, WINDOW
 
 
+# 共享的采集状态提供两种读法。预览关心最新帧，动作识别关心连续的一段帧。
 class Capture:
     def __init__(self):
         self.lock = Condition()
@@ -20,6 +22,7 @@ class Capture:
         self.motion = None
         self.next_sample = None
 
+    # 新帧带着采集时间一起发布。消费速度跟不上时要限制积压，防止窗口一直播放旧动作。
     def publish(self, t, frame):
         import cv2
 
@@ -45,10 +48,12 @@ class Capture:
             self.samples.append((t, small))
             self.lock.notify_all()
 
+    # 读取当前最新状态，调用方无需把前面每一帧都处理完。
     def snapshot(self):
         with self.lock:
             return self.latest, self.motion
 
+    # epoch 标记一段连续输入。换段后旧帧不应再参与新动作窗口。
     def segment(self, epoch):
         while True:
             with self.lock:
@@ -58,6 +63,7 @@ class Capture:
                 frame = self.samples.popleft()
             yield frame
 
+    # 通知等待画面的线程结束。drain 决定退出前是否继续处理剩余样本。
     def finish(self, drain):
         with self.lock:
             self.finished = True
@@ -85,6 +91,7 @@ class Capture:
             index += 1
 
 
+# 保留一段手部位置、时间和可见性历史。轨迹更新频率与分类器调用频率可以不同。
 def track_actions(engine, capture, events, preview, zero, start):
     from actions.view import tracking_view
 
@@ -123,6 +130,7 @@ def track_actions(engine, capture, events, preview, zero, start):
                     interrupted = False
 
 
+# zero 是多个任务共用的时间基准，方便把同一时刻的语音、动作和器材放在一起比较。
 def run_full(args, cap, first, index, rate, session, listener, detect):
     import cv2
     from actions.engine import ActionEngine
@@ -141,6 +149,7 @@ def run_full(args, cap, first, index, rate, session, listener, detect):
 
     capture = Capture()
     recent = instrument_job = None
+    # 生产者把结果放入队列，主循环取出后统一更新会话，减少多个线程同时修改状态的机会。
     events = SimpleQueue()
 
     def log_updates():

@@ -1,3 +1,4 @@
+# 训练入口。先核对数据集路径与类别，再设置 epochs 训练轮数、imgsz 输入尺寸及 batch 每批图像数。
 """在已有化学仪器权重上继续训练，输出独立的权重目录。"""
 import argparse
 import os

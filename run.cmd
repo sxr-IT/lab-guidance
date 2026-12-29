@@ -1,4 +1,5 @@
 @echo off
+rem %~dp0 = launcher folder, %* = all command-line arguments. See READING.md.
 setlocal
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"

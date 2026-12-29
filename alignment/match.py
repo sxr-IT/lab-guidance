@@ -1,3 +1,4 @@
+# 把一次口述与附近的视觉观测配对。主要检查说到了什么、对应器材是否同时出现、证据是否仍然有效。
 """把最终话语绑定到采集时刻相近的独立检测帧。"""
 import re
 
@@ -8,6 +9,7 @@ BEFORE, AFTER = 0.55, 0.55
 MAX_GAP = 0.9
 
 
+# 将单帧检测框和刻线整理成带时间戳的观测记录，使后面的规则不依赖具体检测模型。
 def observation(seconds, items, scales):
     """保留与器材框明确关联的刻线，避免用另一支管的刻度匹配。"""
     targets = []
@@ -21,6 +23,7 @@ def observation(seconds, items, scales):
     return dict(seconds=round(seconds, 3), objects=targets)
 
 
+# 用关键词和正则表达式将口述转成操作意图以及需要看见的器材。相似词可能代表不同步骤。
 def requirements(text):
     text = re.sub(r"\s+", "", text)
     if re.search(r"不|没|别|停止|取消|等一下|暂缓|先停|错了|还未|尚未|能否|是否|怎么|如果|假如|吗|呢|[?？]", text):
@@ -55,9 +58,11 @@ def requirements(text):
     return (key, names, scaled), None
 
 
+# 从历史中截取说话前后的一小段，只在这段时间内查找符合要求的器材组合。
 def match(utterance, history):
     """只在同一个窗口内的连续帧匹配后，才生成面向实验者的意图与提示。"""
     start, end = utterance["start_seconds"], utterance["end_seconds"]
+    # 起点向前留余量、终点向后留余量，用来容纳先拿器材后开口等自然时差。
     frames = [f for f in history if start - BEFORE <= f["seconds"] <= end + AFTER]
     result = dict(**utterance, status="unconfirmed", reason="", intent=None, hint=None,
                   required=[], evidence=[], rule=None)

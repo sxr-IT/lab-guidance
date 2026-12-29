@@ -1,3 +1,4 @@
+# 读片、画框和编码独立于分类。分析每秒运行多少次和导出每秒显示多少帧可以分别设置。
 """综合回放按原片逐帧合成。器材坐标来自原图，动作坐标来自宽 800 的模型输入。"""
 from contextlib import contextmanager
 import math
@@ -15,6 +16,7 @@ SIZE = (1920, 1080)
 PALETTE = dict(zip(CLASSES, COLORS))
 
 
+# 把渲染后的像素依次写给编码器。退出上下文时关闭输入，让编码器写完文件尾部。
 @contextmanager
 def encoder(path, rate):
     cmd = [get_ffmpeg_exe(), "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -44,6 +46,7 @@ class Source:
         if self.first and not cap.set(cv2.CAP_PROP_POS_FRAMES, self.first):
             raise OSError("无法定位原片")
 
+    # 每次 yield 暂停在一帧。动作模型接收宽度为 800 的画面，原片仍可用于高清输出。
     def samples(self):
         j = 0
         for i in range(self.first, self.stop):
@@ -59,6 +62,7 @@ class Source:
                 j += 1
 
 
+# fraction 表示两次检测之间走过的比例。取值为一半时，位置在两个对应框的中间。
 def interpolate(previous, following, fraction):
     # 仅在同一镜头且跟踪编号一致时移动器材框。评分、刻度与动作标签始终取实测结果。
     sample, boxes, scales, action, trail, labels = previous
@@ -86,6 +90,7 @@ def interpolate(previous, following, fraction):
     return dict(sample, hands=hands), moved, scales, action, trail, labels
 
 
+# 把模型状态转换成人能读懂的文字和颜色，修改界面文案可从这里入手。
 def panel(state):
     out = Image.new("RGB", SIZE, DARK)
     d = ImageDraw.Draw(out)
@@ -118,6 +123,7 @@ def panel(state):
     return out
 
 
+# 注意绘制坐标与原图大小的对应关系。画框后还要把主画面和信息区域拼到一起。
 def render(frame, seconds, state, source_width, background):
     out = background.copy()
     d = ImageDraw.Draw(out)

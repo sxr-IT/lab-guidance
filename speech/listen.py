@@ -1,3 +1,4 @@
+# 实时语音与视频时间对齐。识别在后台进行，主会话通过事件队列接收结果。
 """从麦克风持续收取音频。在停顿前发临时字幕，停顿后才提交整句话。"""
 from lab_config import config
 import re
@@ -29,6 +30,7 @@ class Listener:
         if self.process is not None and self.process.poll() is None:
             self.process.terminate()
 
+    # 区分预览文本、完整定稿和被中断的片段。只有语义完整的内容才适合触发步骤判断。
     def emit(self, speech, base, count, partial, incomplete=False):
         samples = np.asarray(speech.samples, dtype=np.float32)
         if samples.size < 0.15 * RATE:
@@ -50,6 +52,7 @@ class Listener:
         for _ in self.updates(zero):
             pass
 
+    # 每处理一块声音就交还进度，录像回放可以据此让音频进度跟随视频时间。
     def updates(self, zero=None):
         """逐块识别音频。传入时钟时按墙钟回放，否则由调用者按原片时间推进。"""
         count, last_partial = 0, 0
@@ -88,6 +91,7 @@ class Listener:
             return
         if not count:
             raise ValueError("没有收到音频，请检查麦克风或原视频音轨。")
+        # 输入结束时取出缓冲区剩余的人声。末尾可能只说了一半，所以要标记未完成。
         self.vad.flush()
         while not self.vad.empty():
             self.emit(self.vad.front, base, count, False, incomplete=True)

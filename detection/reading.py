@@ -1,3 +1,4 @@
+# 从像素到读数分三步。校正视角、用数字建立刻度参照、定位弯月面后换算数值。
 """用可核对的数字模板和凹液面定位估算滴定管读数。"""
 from functools import lru_cache
 from pathlib import Path
@@ -13,6 +14,7 @@ def number_templates():
         return [(int(key.split("_")[-1]), data[key]) for key in data.files]
 
 
+# 用稳健直线拟合估计管身方向，再统一刻度间距，让不同拍摄距离的数字可以直接匹配。
 def rectify(gray, scale):
     lines = np.array(scale["reference_lines"]).reshape(-1, 2, 2)
     centers = lines.mean(axis=1)
@@ -34,6 +36,7 @@ def rectify(gray, scale):
     return strip, positions, cv2.invertAffineTransform(matrix)
 
 
+# 将数字模板在图像上滑动，用归一化相关分数选候选，再用数字差和格数差交叉核对。
 def read_numbers(strip, positions):
     # 同一组数字的数值差须等于它们在刻度序列中的格数差。
     votes = {}
@@ -63,6 +66,7 @@ def read_numbers(strip, positions):
     return valid[0][1], valid[0][2]
 
 
+# 在管腔中寻找连续暗带，并用二次曲线拟合弧形。曲线偏差过大时不能可靠定位液面。
 def meniscus(strip):
     # 液面在管腔中部呈一条较粗的暗弧，两侧略高于中部。
     gray = cv2.GaussianBlur(strip.astype(np.float32), (3, 3), 0.8)
@@ -95,6 +99,7 @@ def meniscus(strip):
     return candidates[0] if len(candidates) == 1 else None
 
 
+# 把液面位置与已识别的刻度参照放在同一坐标系中，依据相对距离计算读数。
 def read_scale(gray, scale):
     scale["reading_ml"] = None
     if scale["pitch_px"] < 32 or len(scale["fine_lines"]) < 12:

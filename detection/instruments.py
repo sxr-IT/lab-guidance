@@ -1,3 +1,4 @@
+# YOLO 旋转框检测。四个角点可描述倾斜的细管，外接矩形则方便裁剪、跟踪和界面布局。
 """化学仪器旋转框检测与短时跟踪。模型及依赖均从本地加载。"""
 from lab_config import config
 import os
@@ -63,6 +64,7 @@ class InstrumentDetector:
 
             self.refinement = Refinement(self.device, self.labels, self.names)
 
+    # 预缩放时保留长宽关系，读取检测结果时要按相同的缩放比例还原坐标。
     def prepare_image(self, frame):
         # 对大图先用面积插值抗混叠，细玻璃边缘在直接缩放时容易丢失。
         height, width = frame.shape[:2]
@@ -72,6 +74,7 @@ class InstrumentDetector:
             image = cv2.resize(frame, None, fx=ratio, fy=ratio, interpolation=cv2.INTER_AREA)
         return image
 
+    # 直接读取模型候选。conf 控制最低分数，iou 控制相互重叠的框保留多少。
     def predict(self, frame, *, prepared=None):
         height, width = frame.shape[:2]
         image = self.prepare_image(frame) if prepared is None else prepared
@@ -105,6 +108,7 @@ class InstrumentDetector:
                               tilt_deg=round((angle + 90) % 180 - 90, 2)))
         return items
 
+    # 给连续出现的同一器材分配编号。用于跟踪的区域可以与实际绘制的旋转框不同。
     def track(self, frame, items, scales):
         if self.tracker is None:
             return

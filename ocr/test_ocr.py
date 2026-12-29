@@ -1,3 +1,4 @@
+# 文字识别测试。通过模拟字幕变化验证帧号、并列文字和跨视频关联边界。
 """在项目根目录执行 python -m unittest ocr.test_ocr。"""
 import json
 from pathlib import Path

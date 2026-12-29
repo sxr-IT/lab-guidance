@@ -1,3 +1,4 @@
+# 在原图上标出刻线并显示局部细节，方便人工核对细管方向和读数依据。
 """把原图局部与同一位置的刻度检测结果并排显示。"""
 from functools import lru_cache
 
@@ -29,6 +30,7 @@ def line_overlay(draw, scale, transform, width):
             draw.line(line.tolist(), fill=color, width=weight)
 
 
+# 局部放大用于查看细节。显示的像素间距会随放大倍率改变。
 def detail_panel(frame, scale, seconds, size):
     # 以刻线最密集的一段为中心，沿管轴旋转。两侧图像应用相同的变换。
     centers = np.array(scale["reference_lines"]).reshape(-1, 2, 2).mean(axis=1)
@@ -74,6 +76,7 @@ def detail_panel(frame, scale, seconds, size):
     return panel
 
 
+# 把刻线检测结果画回画面，查看线段是否贴合真实刻线。
 def annotate_scales(image, frame, scales, seconds):
     draw = ImageDraw.Draw(image)
     transform = np.diag([image.width / frame.shape[1], image.height / frame.shape[0]])

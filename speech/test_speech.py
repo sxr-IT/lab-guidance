@@ -1,3 +1,4 @@
+# 语音测试。检查识别时间与字幕格式，也要验证静音和截取片段等特殊输入。
 """Offline checks. Run python -m unittest speech.test_speech from the project root."""
 from pathlib import Path
 from tempfile import TemporaryDirectory

@@ -1,5 +1,7 @@
 # lab-guidance · 化学实验室指导
 
+[Python 初学者阅读指南](READING.md) 从一帧画面跟到下一步预测，附算法索引和测试示例。
+
 本仓库提供多模态引导源码。运行需要另行配置 Python 依赖、器材检测与动作模型权重、手部模型、OCR 及语音模型。
 
 D:\Anaconda\python.exe run_pipeline.py live --full --camera 0 --mic 0

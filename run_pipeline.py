@@ -1,10 +1,13 @@
+# 项目入口。先看 main 如何选择模块，再去对应模块找 run 或 main，最后跟进每帧或每段语音的处理函数。
 """化学实验引导的统一入口。"""
 import sys
 
 
 def main():
+    # sys.argv[0] 是脚本路径。[1:2] 取一个参数并保留列表形式，没有参数时得到空列表。
     command = sys.argv[1:2]
     if not command or command in (["all"], ["--help"], ["-h"]):
+        # 把导入放在分支内，只有选中该模式才加载相关依赖。传给下一级的参数要去掉已处理的子命令。
         from combined import main as run_combined
 
         run_combined(sys.argv[2:] if command == ["all"] else sys.argv[1:])

@@ -1,3 +1,4 @@
+# 导航测试。重点比较证据一致、语义否定和场景切换时，系统是否会推进步骤或发出提示。
 import io
 import json
 import unittest

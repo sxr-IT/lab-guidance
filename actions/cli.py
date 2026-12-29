@@ -1,3 +1,4 @@
+# 单独运行动作识别的入口。先根据源视频时间取帧，再调用 engine，最后保存每段实验的结果。
 """视频动作识别。常规版与谨慎版同时输出，只用于画面复核。"""
 
 import argparse
@@ -52,6 +53,7 @@ def parse(argv):
     return a
 
 
+# 用采样序号计算目标时间，再按原片帧率换算帧号，避免逐次累加四舍五入造成漂移。
 def video_frames(path, start, end):
     import cv2
 
@@ -71,6 +73,7 @@ def video_frames(path, start, end):
         j = 0
         while end is None or start + j / FPS < end - 1e-8:
             t = start + j / FPS
+            # 例如原片每秒 30 帧，采样每秒 12 帧，相邻两个样本通常跨 2 或 3 个原片帧。
             target = round(t * fps)
             while cur < target:
                 if not cap.grab():
@@ -88,6 +91,7 @@ def video_frames(path, start, end):
         cap.release()
 
 
+# 把实际结果与检查要求对照。没有足够观测时不能仅凭一个标签判定通过。
 def passed(expectation, last):
     if expectation == "避免误报":
         return (
@@ -106,6 +110,7 @@ def passed(expectation, last):
     return None
 
 
+# job 描述要分析的录像区间。看这一层可以找到识别结果、画面和文件之间的对应关系。
 def analyze(engine, folder, job, save_video, preview=None):
     name, path, start, end, expected = job
     csv_path = folder / (name + ".csv")

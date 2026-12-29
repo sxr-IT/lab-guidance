@@ -1,3 +1,4 @@
+# 单独语音识别的命令行入口。选择来源和时间范围后，把任务交给 recognize 模块。
 """识别实验视频、录音或 Windows 麦克风中的语音。"""
 from lab_config import config
 import argparse
